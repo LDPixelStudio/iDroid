@@ -7,14 +7,14 @@
     <color name="line">#FFD8D8DE</color>
     <color name="text_primary">#FF1C1C1E</color>
     <color name="text_secondary">#FF6C6C70</color>
-    <color name="accent">#FF1F8A4C</color>
-    <color name="ok">#FF248A3D</color>
+    <color name="accent">#FF252526</color>
+    <color name="ok">#FF252526</color>
     <color name="info">#FF0066CC</color>
     <color name="warn">#FFA05A00</color>
     <color name="error">#FFD70015</color>
 
     <color name="glass_top">#F2FFFFFF</color>
-    <color name="glass_bottom">#F5ECECF1</color>
+    <color name="glass_bottom">#F5EEEEEE</color>
     <color name="glass_line">#1F000000</color>
 
     <color name="dialog_message">#FF3C3C43</color>
@@ -25,7 +25,7 @@
 
     <color name="quick_ripple">#1F000000</color>
     <color name="quick_tile_top">#F2FFFFFF</color>
-    <color name="quick_tile_bottom">#E6E3E8EF</color>
+    <color name="quick_tile_bottom">#E6E8E8E8</color>
     <color name="quick_tile_stroke">#14000000</color>
     <color name="quick_power_top">#33FF3B30</color>
     <color name="quick_power_bottom">#26D70015</color>
@@ -33,5 +33,5 @@
     <color name="quick_power_ring">#55D70015</color>
     <color name="quick_power_progress">#FFD70015</color>
     <color name="quick_handle_top">#F2FFFFFF</color>
-    <color name="quick_handle_bottom">#E6E3E8EF</color>
+    <color name="quick_handle_bottom">#E6E8E8E8</color>
 </resources>

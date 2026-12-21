@@ -61,14 +61,14 @@ final class WindowBrightness {
         SharedPreferences p = prefs(a);
         bar.setContentDescription(a.getString(R.string.panel_brightness));
         bar.setMax(100);
-        Switch follow = new Switch(bar.getContext()) {
+        Switch follow = new GlassControls.Toggle(bar.getContext()) {
             @Override
             public void onWindowFocusChanged(boolean focused) {
                 super.onWindowFocusChanged(focused);
                 if (focused) refresh(a, overlay, this, bar);
             }
         };
-        follow.setText(R.string.panel_brightness_follow);
+        follow.setContentDescription(a.getString(R.string.panel_brightness_follow));
         follow.setOnCheckedChangeListener((button, checked) -> {
             if (checked == followsSystem(p)) return; // refresh() restores the saved state
             p.edit().putBoolean(FOLLOW, checked).apply();

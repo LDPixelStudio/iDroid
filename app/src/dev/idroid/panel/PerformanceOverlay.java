@@ -105,7 +105,7 @@ final class PerformanceOverlay extends TextView {
         setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         int horizontal = dp(10), vertical = dp(6);
         setPadding(horizontal, vertical, horizontal, vertical);
-        GradientDrawable background = new GradientDrawable();
+        GradientDrawable background = new GlassSurface();
         background.setColor(0xB3000000);
         background.setCornerRadius(dp(8));
         setBackground(background);

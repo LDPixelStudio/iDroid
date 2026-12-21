@@ -4,7 +4,6 @@ package dev.idroid.panel;
 
 import android.app.Activity;
 import android.content.Context;
-import android.content.res.ColorStateList;
 import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.View;
@@ -25,7 +24,7 @@ final class BootHelp {
         button.setVisibility(View.GONE);
         button.setAllCaps(false);
         button.setTextColor(a.getColor(R.color.accent));
-        button.setBackgroundTintList(ColorStateList.valueOf(a.getColor(R.color.card)));
+        GlassSurface.apply(button, GlassSurface.Style.PANEL);
         button.setOnClickListener(v -> inspect(shown));
         FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         int inset = Math.round(16 * a.getResources().getDisplayMetrics().density);

@@ -83,7 +83,7 @@ final class GuestQuickActions {
     }
 
     private GradientDrawable background(int radius, int top, int bottom, int stroke) {
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{top, bottom});
+        GradientDrawable g = new GlassSurface(GradientDrawable.Orientation.TL_BR, new int[]{top, bottom});
         g.setCornerRadius(dp(radius));
         g.setStroke(dp(1), stroke);
         return g;
@@ -163,7 +163,7 @@ final class GuestQuickActions {
                 android.graphics.Typeface.NORMAL));
         net.setTextColor(ui.textSecondary);
         net.setPadding(dp(12), dp(7), dp(12), dp(7));
-        GradientDrawable statusPill = new GradientDrawable();
+        GradientDrawable statusPill = new GlassSurface();
         statusPill.setColor(activity.getColor(R.color.dialog_input_fill));
         statusPill.setCornerRadius(dp(14));
         net.setBackground(statusPill);

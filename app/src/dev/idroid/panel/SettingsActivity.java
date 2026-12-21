@@ -44,11 +44,15 @@ import java.util.List;
  * GitHub, about the app, and the licenses. A task of its
  * own (AndroidManifest.xml), so that opening it leaves iOS's where it is.
  */
-public final class SettingsActivity extends Activity {
+public final class SettingsActivity extends Activity implements GlassSurface.Host {
     private enum Page { MAIN, DEVICE, DISPLAY, CONTROLS, APPS, HARDWARE, LANGUAGE, SUPPORT, ABOUT, LICENSES, TEXT, MAC_DESKTOP }
 
     private Ui ui;
-    private int WHITE, GREY, GREEN, RED;  // the palette (Ui), under the names the code reads
+    private SettingsCanvas root;
+    private LinearLayout header;
+
+    @Override public GlassSurface.Source glassSource() { return root; }
+    private int WHITE, GREY, SUCCESS, RED;  // the palette (Ui), under the names the code reads
     static final String SITE = "https://idroid.run";
     static final String SOURCE = "https://github.com/" + UpdateCheck.REPO;
 
@@ -199,22 +203,19 @@ public final class SettingsActivity extends Activity {
         ui = new Ui(this);
         WHITE = ui.textPrimary;
         GREY = ui.textSecondary;
-        GREEN = ui.ok;
+        SUCCESS = ui.ok;
         RED = ui.error;
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(ui.bg);
-        root.setFitsSystemWindows(true);
-
-        LinearLayout bar = new LinearLayout(this);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(8), dp(12), dp(16), dp(4));
+        root = new SettingsCanvas(this, ui.bg);
+        header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
         back = new ImageView(this);
-        back.setImageResource(R.drawable.ic_ui_back);
-        back.setColorFilter(GREEN);
-        back.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        back.setPadding(dp(6), 0, dp(10), 0);
+        back.setImageResource(R.drawable.ic_ui_chevron);
+        back.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        back.setRotation(getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? 0 : 180);
+        back.setColorFilter(WHITE);
+        back.setPadding(dp(7), dp(7), dp(7), dp(7));
         back.setContentDescription(getString(R.string.back));
+        GlassSurface.apply(back, GlassSurface.Style.ACTION);
         back.setOnClickListener(v -> goBack());
         back.setOnTouchListener((v, event) -> {
             switch (event.getActionMasked()) {
@@ -233,23 +234,25 @@ public final class SettingsActivity extends Activity {
             }
             return false;
         });
-        bar.addView(back, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        header.addView(back, new LinearLayout.LayoutParams(dp(46), dp(46)));
         title = new TextView(this);
         title.setTextSize(28);
         title.setTextColor(WHITE);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setSingleLine();
+        title.setMaxLines(2);
         title.setEllipsize(TextUtils.TruncateAt.END);
-        bar.addView(title);
-        root.addView(bar);
+        title.setLetterSpacing(-.025f);
+        header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        root.addView(header);
 
         scroll = new ScrollView(this);
         body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(dp(16), dp(8), dp(16), dp(24));
+        body.setPadding(dp(21), 0, dp(21), dp(32));
         scroll.addView(body);
         ui.column(body);
         root.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+        ui.edgeToEdge(root, scroll);
         setContentView(root);
 
         if (saved != null) {
@@ -341,8 +344,8 @@ public final class SettingsActivity extends Activity {
         pulse.setCornerRadius(dp(14));
         pulse.setColor(accent & 0x00FFFFFF);
         target.setBackground(pulse);
-        revealAnim = android.animation.ValueAnimator.ofFloat(0f, 1f, 0f, 1f, 0f, 1f, 0f);
-        revealAnim.setDuration(1500);
+        revealAnim = android.animation.ValueAnimator.ofFloat(0f, 1f, 0f);
+        revealAnim.setDuration(880);
         revealAnim.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
         revealAnim.addUpdateListener(a -> {
             int alpha = Math.round((float) a.getAnimatedValue() * 58f);
@@ -380,6 +383,15 @@ public final class SettingsActivity extends Activity {
         return null;
     }
 
+    // Persist the choice immediately, but let the native thumb finish moving before
+    // replacing its row. A new page or a second tap supersedes this refresh.
+    private void refreshAfterToggle(android.widget.CompoundButton button) {
+        boolean checked = button.isChecked();
+        button.postDelayed(() -> {
+            if (button.isAttachedToWindow() && button.isChecked() == checked) render();
+        }, android.animation.ValueAnimator.areAnimatorsEnabled() ? 260 : 0);
+    }
+
     private void render() {
         if (isFinishing() || isDestroyed()) return;  // a preference change can outlive the page
         clearRevealHighlight();
@@ -387,8 +399,13 @@ public final class SettingsActivity extends Activity {
         body.animate().cancel();
         body.setAlpha(1f);
         body.setTranslationY(0f);
-        title.setTextSize(page == Page.MAIN ? 34 : 28);
-        if (back != null) back.setVisibility(page == Page.MAIN ? View.INVISIBLE : View.VISIBLE);
+        boolean home = page == Page.MAIN;
+        root.setHome(home);
+        header.setPaddingRelative(dp(home ? 21 : 14), dp(home ? 22 : 10), dp(20), dp(home ? 17 : 10));
+        title.setTextSize(home ? 34 : 22);
+        title.setPaddingRelative(home ? 0 : dp(12), 0, 0, 0);
+        title.setMaxLines(home ? 1 : 2);
+        back.setVisibility(home ? View.GONE : View.VISIBLE);
         locationDetail = lanDetail = null;
         updateDetail = logsDetail = desktopDetail = macTouchDetail = null;
         rebuildIcons = null;
@@ -413,28 +430,10 @@ public final class SettingsActivity extends Activity {
         }
     }
 
-    /** Page switch polish: a short, quiet fade; no bounce or stagger. */
     private void animatePageIn() {
-        android.view.animation.DecelerateInterpolator ease =
-                new android.view.animation.DecelerateInterpolator(1.4f);
-        if (title != null) {
-            title.animate().cancel();
-            title.setAlpha(0f);
-            title.setTranslationX(0f);
-            title.animate().alpha(1f).setDuration(140).setInterpolator(ease).start();
-        }
-        if (back != null && page != Page.MAIN) {
-            back.animate().cancel();
-            back.setAlpha(0f);
-            back.setScaleX(1f);
-            back.setScaleY(1f);
-            back.animate().alpha(1f).setDuration(140).setInterpolator(ease).start();
-        }
-        body.animate().cancel();
-        body.setAlpha(0f);
-        body.setTranslationY(dp(6));
-        body.animate().alpha(1f).translationY(0f).setDuration(180)
-                .setInterpolator(ease).start();
+        Motion.enter(title, 5);
+        if (back != null && page != Page.MAIN) Motion.enter(back, 5);
+        Motion.enter(body, 12);
     }
 
     // ---- the pages ----
@@ -484,9 +483,7 @@ public final class SettingsActivity extends Activity {
         addHomeSearch();
         buildSearchIndex();
         Device current = Device.current(this);
-        // HyperOS-style category rows: each has a 35dp colour tile and its own glyph, while
-        // the page still follows the upstream category structure (one page per group).
-        final int purple = 0xFFAF52DE, indigo = 0xFF5E5CE6, green = 0xFF34C759,
+        final int purple = 0xFFAF52DE, indigo = 0xFF5E5CE6, champagne = 0xFFD4A878,
                 blue = 0xFF168CFF, cyan = 0xFF18A9C7, orange = 0xFFFF9500,
                 grey = 0xFF8E8E93, red = 0xFFFF3B30;
         LinearLayout g = group(null);
@@ -504,7 +501,7 @@ public final class SettingsActivity extends Activity {
             ui.leadingRow(g, R.drawable.ic_ui_home_controls, purple,
                     getString(R.string.settings_cat_controls), null, null, v -> go(Page.CONTROLS));
         if (available(Page.APPS))
-            ui.leadingRow(g, R.drawable.ic_ui_home_apps, green,
+            ui.leadingRow(g, R.drawable.ic_ui_home_apps, champagne,
                     getString(R.string.settings_cat_apps), null, null, v -> go(Page.APPS));
         if (available(Page.HARDWARE))
             ui.leadingRow(g, R.drawable.ic_ui_home_hardware, blue,
@@ -539,18 +536,14 @@ public final class SettingsActivity extends Activity {
         box.setTag("home_search");
         box.setOrientation(LinearLayout.HORIZONTAL);
         box.setGravity(Gravity.CENTER_VERTICAL);
-        box.setPadding(dp(15), 0, dp(15), 0);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setShape(GradientDrawable.RECTANGLE);
-        bg.setCornerRadius(dp(27));
-        bg.setColor(getColor(R.color.segment_track));
-        box.setBackground(bg);
+        box.setPaddingRelative(dp(15), 0, dp(4), 0);
+        GlassSurface.apply(box, GlassSurface.Style.SEARCH);
 
         ImageView icon = new ImageView(this);
         icon.setImageResource(R.drawable.ic_ui_search);
         icon.setColorFilter(ui.textSecondary);
         LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(21), dp(21));
-        iconParams.rightMargin = dp(9);
+        iconParams.setMarginEnd(dp(9));
         box.addView(icon, iconParams);
 
         EditText query = new EditText(this);
@@ -563,20 +556,29 @@ public final class SettingsActivity extends Activity {
         query.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
         query.setText(homeQuery);
         query.setSelection(homeQuery.length());
+        TextView clear = new TextView(this);
+        clear.setText("×");
+        clear.setGravity(Gravity.CENTER);
+        clear.setTextSize(23);
+        clear.setTextColor(ui.textSecondary);
+        clear.setContentDescription(getString(android.R.string.cancel));
+        clear.setOnClickListener(v -> query.setText(""));
+        clear.setVisibility(homeQuery.isEmpty() ? View.GONE : View.VISIBLE);
         query.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
             @Override public void afterTextChanged(android.text.Editable s) {
                 homeQuery = s.toString();
+                clear.setVisibility(homeQuery.isEmpty() ? View.GONE : View.VISIBLE);
                 filterHome(homeQuery);
             }
         });
-        box.addView(query, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        box.addView(query, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1));
+        box.addView(clear, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
         LinearLayout.LayoutParams params =
-                new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(54));
-        params.topMargin = dp(4);
-        params.bottomMargin = dp(14);
+                new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48));
+        params.bottomMargin = dp(8);
         body.addView(box, params);
     }
 
@@ -774,7 +776,7 @@ public final class SettingsActivity extends Activity {
         Device current = Device.current(this);
         boolean ios = current.ios();
         boolean phone = current == Device.PHONE;
-        int indigo = 0xFF5E5CE6, purple = 0xFFAF52DE, green = 0xFF34C759,
+        int indigo = 0xFF5E5CE6, purple = 0xFFAF52DE, champagne = 0xFFD4A878,
                 blue = 0xFF168CFF, cyan = 0xFF18A9C7, orange = 0xFFFF9500,
                 grey = 0xFF8E8E93, red = 0xFFFF3B30;
 
@@ -1072,28 +1074,28 @@ public final class SettingsActivity extends Activity {
         if (current == Device.MAC) {
             indexSetting(R.string.mac_dmg,
                     "mac dmg disk image extract apps hfs apfs 安装 应用 解包 提取 磁盘映像", Page.APPS,
-                    R.drawable.ic_ui_home_apps, green);
+                    R.drawable.ic_ui_home_apps, champagne);
             indexSetting(R.string.files_mac_downloads,
                     "mac downloads files finder 文件 下载 访达 传输", Page.APPS,
-                    R.drawable.ic_ui_home_apps, green);
+                    R.drawable.ic_ui_home_apps, champagne);
         } else if (available(Page.APPS)) {
             indexSetting(R.string.ipa_pick,
                     "ipa tipa install package 安装 应用 包", Page.APPS,
-                    R.drawable.ic_ui_home_apps, green);
+                    R.drawable.ic_ui_home_apps, champagne);
             indexSetting(R.string.ipa_history,
                     "install history 安装记录 历史", Page.APPS,
-                    R.drawable.ic_ui_home_apps, green);
+                    R.drawable.ic_ui_home_apps, champagne);
             indexSetting(R.string.share_install,
                     "helper share extension 助手 分享 安装", Page.APPS,
-                    R.drawable.ic_ui_home_apps, green);
+                    R.drawable.ic_ui_home_apps, champagne);
             if (phone) {
                 indexSetting(R.string.clip_title,
                         "clipboard copy paste sync 剪贴板 复制 粘贴 同步", Page.APPS,
-                        R.drawable.ic_ui_home_apps, green);
+                        R.drawable.ic_ui_home_apps, champagne);
             }
             indexSetting(R.string.folder_title,
                     "android folder files shared directory 文件 目录 共享", Page.APPS,
-                    R.drawable.ic_ui_home_apps, green);
+                    R.drawable.ic_ui_home_apps, champagne);
         }
 
         // HARDWARE
@@ -1283,7 +1285,7 @@ public final class SettingsActivity extends Activity {
                     getString(on ? R.string.settings_watch_charger_on : R.string.settings_watch_charger_off), on,
                     (button, checked) -> {
                         BatteryLink.setWatchOnCharger(this, checked);
-                        button.post(this::render);
+                        refreshAfterToggle(button);
                     });
         }
         g = group(getString(R.string.settings_advanced));
@@ -1312,7 +1314,7 @@ public final class SettingsActivity extends Activity {
                     (button, checked) -> {
                         if (!checked) {
                             prefs.edit().putBoolean(key, false).putBoolean(tweaksKey, false).apply();
-                            button.post(this::render);
+                            refreshAfterToggle(button);
                             return;
                         }
                         button.setChecked(false);
@@ -1446,13 +1448,12 @@ public final class SettingsActivity extends Activity {
             ui.footer(islandGroup, getString(R.string.settings_dynamic_island_detail));
         }
         g = group(getString(R.string.panel_brightness));
-        android.widget.SeekBar brightness = new android.widget.SeekBar(this);
+        android.widget.SeekBar brightness = new GlassControls.Slider(this);
         android.widget.Switch follow = WindowBrightness.controls(this, null, brightness);
-        follow.setText(null);
-        ui.controlRow(g, getString(R.string.panel_brightness_follow), null, follow, null);
+        ui.controlRow(g, getString(R.string.panel_brightness_follow), null, follow, v -> follow.toggle());
         LinearLayout.LayoutParams bar = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
-        bar.leftMargin = bar.rightMargin = dp(16);
+        bar.leftMargin = bar.rightMargin = 0;
         bar.bottomMargin = dp(12);
         g.addView(brightness, bar);
         if (current == Device.PHONE) {
@@ -1551,7 +1552,7 @@ public final class SettingsActivity extends Activity {
                     getString(on ? R.string.settings_pip_on : R.string.settings_pip_off, current.words(current.kind)), on,
                     (button, checked) -> {
                         prefs.edit().putBoolean(MainActivity.PIP, checked).apply();
-                        button.post(this::render);  // (not inside the switch's own callback)
+                        refreshAfterToggle(button);  // (not inside the switch's own callback)
                     });
         }
         if (current == Device.PHONE && android.os.Build.VERSION.SDK_INT >= 30) {
@@ -1561,14 +1562,14 @@ public final class SettingsActivity extends Activity {
                     getString(on ? R.string.settings_nav_bar_on : R.string.settings_nav_bar_off), on,
                     (button, checked) -> {
                         prefs.edit().putBoolean(MainActivity.NAV_BAR, checked).apply();
-                        button.post(this::render);
+                        refreshAfterToggle(button);
                     });
             boolean room = prefs.getBoolean(MainActivity.STATUS_ROOM, false);
             ui.switchRow(g, getString(R.string.settings_status_room),
                     getString(room ? R.string.settings_status_room_on : R.string.settings_status_room_off), room,
                     (button, checked) -> {
                         prefs.edit().putBoolean(MainActivity.STATUS_ROOM, checked).apply();
-                        button.post(this::render);
+                        refreshAfterToggle(button);
                     });
             if (!on) {
                 boolean bottomRoom = prefs.getBoolean(MainActivity.BOTTOM_ROOM, false);
@@ -1576,7 +1577,7 @@ public final class SettingsActivity extends Activity {
                         getString(bottomRoom ? R.string.settings_bottom_room_on : R.string.settings_bottom_room_off),
                         bottomRoom, (button, checked) -> {
                             prefs.edit().putBoolean(MainActivity.BOTTOM_ROOM, checked).apply();
-                            button.post(this::render);
+                            refreshAfterToggle(button);
                         });
             }
         }
@@ -1587,14 +1588,14 @@ public final class SettingsActivity extends Activity {
                     getString(rightHome ? R.string.settings_right_edge_home_on : R.string.settings_right_edge_home_off),
                     rightHome, (button, checked) -> {
                         prefs.edit().putBoolean(MainActivity.RIGHT_EDGE_HOME, checked).apply();
-                        button.post(this::render);
+                        refreshAfterToggle(button);
                     });
             boolean pinScreen = prefs.getBoolean(MainActivity.PIN_SCREEN, false);
             ui.switchRow(g, getString(R.string.settings_pin_screen),
                     getString(pinScreen ? R.string.settings_pin_screen_on : R.string.settings_pin_screen_off),
                     pinScreen, (button, checked) -> {
                         prefs.edit().putBoolean(MainActivity.PIN_SCREEN, checked).apply();
-                        button.post(this::render);
+                        refreshAfterToggle(button);
                     });
         }
         if (current == Device.PHONE) {
@@ -1611,7 +1612,7 @@ public final class SettingsActivity extends Activity {
                     getString(on ? R.string.settings_pad_zoom_on : R.string.settings_pad_zoom_off), on,
                     (button, checked) -> {
                         prefs.edit().putBoolean(PanelView.PAD_ZOOM, checked).apply();
-                        button.post(this::render);  // refresh the explanation (not inside the switch's own callback)
+                        refreshAfterToggle(button);  // refresh the explanation (not inside the switch's own callback)
                     });
         }
         if (current == Device.MAC) {
@@ -1676,7 +1677,7 @@ public final class SettingsActivity extends Activity {
                             micEnabled ? R.string.mic_enabled : R.string.mic_revoked), optedIn,
                     (button, checked) -> {
                         MicLink.toggle(this, checked);
-                        button.post(this::render);
+                        refreshAfterToggle(button);
                     });
             boolean on = prefs.getBoolean(MainActivity.AUDIO_EFFECTS, false);
             ui.switchRow(g, getString(R.string.settings_audio_effects),
@@ -1684,7 +1685,7 @@ public final class SettingsActivity extends Activity {
                             : R.string.settings_audio_effects_off), on,
                     (button, checked) -> {
                         prefs.edit().putBoolean(MainActivity.AUDIO_EFFECTS, checked).apply();
-                        button.post(this::render);
+                        refreshAfterToggle(button);
                     });
         }
         if (Device.current(this).ios()) {
@@ -1801,7 +1802,7 @@ public final class SettingsActivity extends Activity {
     private void themePicker(LinearLayout card) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(16), dp(12), dp(16), dp(14));
+        box.setPadding(0, dp(8), 0, dp(8));
         box.setTag("setting:" + getString(R.string.settings_theme));
         ui.label(box, getString(R.string.settings_theme), 17, ui.textPrimary);
 
@@ -1814,18 +1815,12 @@ public final class SettingsActivity extends Activity {
 
         android.widget.FrameLayout segments = new android.widget.FrameLayout(this);
         segments.setClipToOutline(true);
-        GradientDrawable track = new GradientDrawable();
-        track.setColor(getColor(R.color.segment_track));
-        track.setCornerRadius(dp(10));
-        segments.setBackground(track);
+        GlassSurface.apply(segments, GlassSurface.Style.SEGMENT);
 
         View thumb = new View(this);
-        GradientDrawable pill = new GradientDrawable();
-        pill.setCornerRadius(dp(8));
-        pill.setColor(getColor(R.color.segment_selected));
-        thumb.setBackground(pill);
+        GlassSurface.apply(thumb, GlassSurface.Style.SELECTED);
         android.widget.FrameLayout.LayoutParams thumbParams =
-                new android.widget.FrameLayout.LayoutParams(dp(100), dp(28), Gravity.START | Gravity.CENTER_VERTICAL);
+                new android.widget.FrameLayout.LayoutParams(dp(100), dp(40), Gravity.START | Gravity.CENTER_VERTICAL);
         segments.addView(thumb, thumbParams);
 
         LinearLayout labelRow = new LinearLayout(this);
@@ -1880,7 +1875,7 @@ public final class SettingsActivity extends Activity {
         });
 
         LinearLayout.LayoutParams trackParams =
-                new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38));
+                new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46));
         trackParams.topMargin = dp(10);
         box.addView(segments, trackParams);
         card.addView(box);
@@ -1994,10 +1989,7 @@ public final class SettingsActivity extends Activity {
         edit.setHintTextColor(GREY);
         edit.setHint(defaultSerial);
         final int accent = getColor(R.color.accent);
-        final GradientDrawable fieldBg = new GradientDrawable();
-        fieldBg.setColor(getColor(R.color.dialog_input_fill));
-        fieldBg.setCornerRadius(dp(14));
-        fieldBg.setStroke(Math.max(1, dp(1)), getColor(R.color.glass_line));
+        GlassSurface fieldBg = GlassSurface.of(this, GlassSurface.Style.FIELD);
         edit.setBackground(fieldBg);
         edit.setOnFocusChangeListener((v, focused) -> fieldBg.setStroke(
                 Math.max(1, dp(1)), focused ? accent : getColor(R.color.glass_line)));
@@ -2027,11 +2019,7 @@ public final class SettingsActivity extends Activity {
         random.setPadding(dp(12), 0, dp(12), 0);
         random.setGravity(Gravity.CENTER);
         random.setStateListAnimator(null);
-        GradientDrawable randomBg = new GradientDrawable();
-        randomBg.setColor((accent & 0x00FFFFFF) | 0x1F000000);
-        randomBg.setCornerRadius(dp(14));
-        random.setBackground(new android.graphics.drawable.RippleDrawable(
-                ColorStateList.valueOf((accent & 0x00FFFFFF) | 0x33000000), randomBg, null));
+        GlassSurface.apply(random, GlassSurface.Style.ACTION);
         random.setOnClickListener(v -> {
             String generated = Kernel.randomSerial();
             edit.setError(null);
@@ -2367,14 +2355,14 @@ public final class SettingsActivity extends Activity {
         LinearLayout envCard = group(getString(R.string.mac_desktop_status_heading));
         LinearLayout envBody = new LinearLayout(this);
         envBody.setOrientation(LinearLayout.VERTICAL);
-        envBody.setPadding(dp(16), 0, dp(16), dp(16));
+        envBody.setPadding(0, 0, 0, dp(16));
         envCard.addView(envBody);
 
         String androidFinding;
         int androidColor;
         if (Build.VERSION.SDK_INT >= 35) {
             androidFinding = getString(R.string.mac_desktop_check_android_uhid, Build.VERSION.RELEASE, Build.VERSION.SDK_INT);
-            androidColor = GREEN;
+            androidColor = SUCCESS;
         } else if (Build.VERSION.SDK_INT >= 30) {
             androidFinding = getString(R.string.mac_desktop_check_android_mirror, Build.VERSION.RELEASE, Build.VERSION.SDK_INT);
             androidColor = ui.warn;
@@ -2388,21 +2376,21 @@ public final class SettingsActivity extends Activity {
         ui.check(envBody, getString(R.string.mac_desktop_check_android), androidFinding, androidColor);
         ui.check(envBody, getString(R.string.mac_desktop_check_dev),
                 getString(devOn ? R.string.mac_desktop_check_dev_on : R.string.mac_desktop_check_dev_off),
-                devOn ? GREEN : ui.warn);
+                devOn ? SUCCESS : ui.warn);
         if (!devOn) {
             cardButton(envBody, getString(R.string.phantom_open_about),
                     v -> openSettingsAction(Settings.ACTION_DEVICE_INFO_SETTINGS));
         }
         ui.check(envBody, getString(R.string.mac_desktop_check_adb),
                 getString(adbOn ? R.string.mac_desktop_check_adb_on : R.string.mac_desktop_check_adb_off),
-                adbOn ? GREEN : ui.warn);
+                adbOn ? SUCCESS : ui.warn);
         if (devOn && !adbOn) {
             cardButton(envBody, getString(R.string.phantom_open_devoptions),
                     v -> openSettingsAction(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS));
         }
         if (ext != null) {
             ui.check(envBody, getString(R.string.mac_desktop_check_display),
-                    getString(R.string.mac_desktop_check_display_found, describeDisplay(ext)), GREEN);
+                    getString(R.string.mac_desktop_check_display_found, describeDisplay(ext)), SUCCESS);
         } else {
             neutralCheckRow(envBody, getString(R.string.mac_desktop_check_display),
                     getString(R.string.mac_desktop_check_display_none));
@@ -2413,7 +2401,7 @@ public final class SettingsActivity extends Activity {
             LinearLayout setupCard = group(getString(R.string.mac_desktop_setup_heading));
             LinearLayout setupBody = new LinearLayout(this);
             setupBody.setOrientation(LinearLayout.VERTICAL);
-            setupBody.setPadding(dp(16), dp(12), dp(16), dp(16));
+            setupBody.setPadding(0, dp(12), 0, dp(16));
             setupCard.addView(setupBody);
 
             ui.label(setupBody, getString(R.string.mac_desktop_setup_body), 14, WHITE);
@@ -2456,7 +2444,7 @@ public final class SettingsActivity extends Activity {
         LinearLayout launchCard = group(getString(R.string.mac_desktop_launch_heading));
         LinearLayout launchBody = new LinearLayout(this);
         launchBody.setOrientation(LinearLayout.VERTICAL);
-        launchBody.setPadding(dp(16), dp(12), dp(16), dp(16));
+        launchBody.setPadding(0, dp(12), 0, dp(16));
         launchCard.addView(launchBody);
 
         if (cfg.mode.usesScrcpy()) {
@@ -2489,7 +2477,7 @@ public final class SettingsActivity extends Activity {
                 cfg.enabled, (button, checked) -> {
                     cfg.enabled = checked;
                     MacDesktopPrefs.save(this, cfg);
-                    button.post(this::render);
+                    refreshAfterToggle(button);
                 });
         row(opts, getString(R.string.mac_desktop_resolution),
                 presetDetail(cfg, dm[0], dm[1], dm[2]), v -> chooseDesktopPreset(cfg));
@@ -2507,7 +2495,7 @@ public final class SettingsActivity extends Activity {
                     cfg.fullRangeColor, (button, checked) -> {
                         cfg.fullRangeColor = checked;
                         MacDesktopPrefs.save(this, cfg);
-                        button.post(this::render);
+                        refreshAfterToggle(button);
                     });
         }
         boolean swapAltCmd = MacDesktopPrefs.swapAltCmd(this);
@@ -2515,21 +2503,21 @@ public final class SettingsActivity extends Activity {
                 getString(swapAltCmd ? R.string.mac_desktop_swap_alt_cmd_on : R.string.mac_desktop_swap_alt_cmd_off),
                 swapAltCmd, (button, checked) -> {
                     MacDesktopPrefs.setSwapAltCmd(this, checked);
-                    button.post(this::render);
+                    refreshAfterToggle(button);
                 });
         ui.switchRow(opts, getString(R.string.mac_desktop_natural_scroll),
                 getString(cfg.naturalScroll ? R.string.mac_desktop_natural_scroll_on : R.string.mac_desktop_natural_scroll_off),
                 cfg.naturalScroll, (button, checked) -> {
                     cfg.naturalScroll = checked;
                     MacDesktopPrefs.save(this, cfg);
-                    button.post(this::render);
+                    refreshAfterToggle(button);
                 });
         ui.switchRow(opts, getString(R.string.mac_desktop_hide_overlay),
                 getString(cfg.hideOverlay ? R.string.mac_desktop_hide_overlay_on : R.string.mac_desktop_hide_overlay_off),
                 cfg.hideOverlay, (button, checked) -> {
                     cfg.hideOverlay = checked;
                     MacDesktopPrefs.save(this, cfg);
-                    button.post(this::render);
+                    refreshAfterToggle(button);
                 });
         if (cfg.mode.usesScrcpy() && MacDesktop.Mode.supportsAudioForward(Build.VERSION.SDK_INT)) {
             ui.switchRow(opts, getString(R.string.mac_desktop_forward_audio),
@@ -2537,7 +2525,7 @@ public final class SettingsActivity extends Activity {
                     cfg.forwardAudio, (button, checked) -> {
                         cfg.forwardAudio = checked;
                         MacDesktopPrefs.save(this, cfg);
-                        button.post(this::render);
+                        refreshAfterToggle(button);
                     });
         }
         if (cfg.mode.usesMirror()) {
@@ -2546,17 +2534,14 @@ public final class SettingsActivity extends Activity {
                     cfg.turnScreenOff, (button, checked) -> {
                         cfg.turnScreenOff = checked;
                         MacDesktopPrefs.save(this, cfg);
-                        button.post(this::render);
+                        refreshAfterToggle(button);
                     });
         }
         ui.footer(opts, getString(R.string.mac_desktop_footer));
     }
 
-    /** Secondary button placed inside a card (#1C1C1E): use black background so it stands out. */
     private Button cardButton(LinearLayout parent, String label, View.OnClickListener click) {
-        Button b = ui.button(parent, label, click);
-        b.setBackgroundTintList(ColorStateList.valueOf(ui.bg));
-        return b;
+        return ui.button(parent, label, click);
     }
 
     /** Neutral bullet row matching ui.check() alignment without showing a warning '!' mark. */
@@ -2596,11 +2581,7 @@ public final class SettingsActivity extends Activity {
                                  String command, MacDesktop.Config cfg) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable boxBg = new GradientDrawable();
-        boxBg.setColor(ui.bg);
-        boxBg.setCornerRadius(dp(10));
-        boxBg.setStroke(dp(1), ui.line);
-        box.setBackground(boxBg);
+        GlassSurface.apply(box, GlassSurface.Style.FIELD);
         box.setPadding(dp(12), dp(10), dp(12), dp(10));
         parent.addView(box, ui.wrap(dp(10)));
 
@@ -2615,10 +2596,7 @@ public final class SettingsActivity extends Activity {
 
         LinearLayout osTabs = new LinearLayout(this);
         osTabs.setOrientation(LinearLayout.HORIZONTAL);
-        GradientDrawable tabsBg = new GradientDrawable();
-        tabsBg.setColor(ui.card);
-        tabsBg.setCornerRadius(dp(8));
-        osTabs.setBackground(tabsBg);
+        GlassSurface.apply(osTabs, GlassSurface.Style.SEGMENT);
         osTabs.setPadding(dp(2), dp(2), dp(2), dp(2));
 
         for (MacDesktop.HostOs os : MacDesktop.HostOs.values()) {
@@ -2628,13 +2606,10 @@ public final class SettingsActivity extends Activity {
             pill.setSingleLine(true);
             pill.setTextSize(11);
             pill.setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            pill.setTextColor(active ? Color.BLACK : GREY);
+            pill.setTextColor(active ? WHITE : GREY);
             pill.setPadding(dp(7), dp(4), dp(7), dp(4));
             if (active) {
-                GradientDrawable pillBg = new GradientDrawable();
-                pillBg.setColor(ui.accent);
-                pillBg.setCornerRadius(dp(6));
-                pill.setBackground(pillBg);
+                GlassSurface.apply(pill, GlassSurface.Style.SELECTED);
             }
             pill.setOnClickListener(v -> {
                 if (cfg.hostOs != os) {
@@ -2795,7 +2770,7 @@ public final class SettingsActivity extends Activity {
         widthInput.setTextColor(WHITE);
         widthInput.setHintTextColor(GREY);
         widthInput.setText(String.valueOf(cfg.customWidth));
-        widthInput.setBackgroundResource(R.drawable.dialog_input_bg);
+        GlassSurface.apply(widthInput, GlassSurface.Style.FIELD);
         widthInput.setPadding(fieldPad, dp(12), fieldPad, dp(12));
         form.addView(widthInput, ui.wrap(dp(12)));
 
@@ -2805,7 +2780,7 @@ public final class SettingsActivity extends Activity {
         heightInput.setTextColor(WHITE);
         heightInput.setHintTextColor(GREY);
         heightInput.setText(String.valueOf(cfg.customHeight));
-        heightInput.setBackgroundResource(R.drawable.dialog_input_bg);
+        GlassSurface.apply(heightInput, GlassSurface.Style.FIELD);
         heightInput.setPadding(fieldPad, dp(12), fieldPad, dp(12));
         form.addView(heightInput, ui.wrap(dp(8)));
 
@@ -3114,10 +3089,10 @@ public final class SettingsActivity extends Activity {
                     updateDetail.setTextColor(RED);
                 } else if (newer == null) {
                     updateDetail.setText(getString(R.string.update_latest, version()));
-                    updateDetail.setTextColor(GREEN);
+                    updateDetail.setTextColor(SUCCESS);
                 } else {
                     updateDetail.setText(getString(R.string.update_available, newer.version));
-                    updateDetail.setTextColor(GREEN);
+                    updateDetail.setTextColor(SUCCESS);
                 }
             }
             if (newer != null) UpdateCheck.offer(this, newer, false);
@@ -3275,9 +3250,9 @@ public final class SettingsActivity extends Activity {
         ui.paragraph(body, s);
     }
 
-    /** A card of rows, with a heading above it if one is given. */
+    /** Flat settings sections leave the page background uninterrupted. */
     private LinearLayout group(String heading) {
-        return ui.card(body, heading);
+        return ui.section(body, heading);
     }
 
     /** A row of a card: its label, a line under it if given (returned, to change), and a chevron. */

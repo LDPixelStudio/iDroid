@@ -23,8 +23,8 @@ import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
-import android.widget.ScrollView;
 import android.widget.Switch;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 /**
@@ -43,25 +43,78 @@ final class Ui {
     final int bg, card, line, textPrimary, textSecondary, accent, ok, info, warn, error;
     /** The card's corner, and how tall a row stands. */
     private final int radius, rowHeight;
+    private final boolean settings;
 
     Ui(Activity a) {
         this.a = a;
+        settings = a instanceof SettingsActivity;
         bg = a.getColor(R.color.bg);
         card = a.getColor(R.color.card);
         line = a.getColor(R.color.line);
         textPrimary = a.getColor(R.color.text_primary);
         textSecondary = a.getColor(R.color.text_secondary);
         accent = a.getColor(R.color.accent);
-        ok = a.getColor(R.color.ok);
+        ok = a instanceof SetupActivity ? Color.WHITE : a.getColor(R.color.ok);
         info = a.getColor(R.color.info);
         warn = a.getColor(R.color.warn);
         error = a.getColor(R.color.error);
         radius = dp(22);
-        rowHeight = dp(58);
+        rowHeight = dp(settings ? 53 : 58);
     }
 
     int dp(float v) {
         return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, a.getResources().getDisplayMetrics()));
+    }
+
+    /** Draw under the system bars. Only interactive content needs safe insets. */
+    @SuppressWarnings("deprecation")
+    void edgeToEdge(SettingsCanvas root, ScrollView scroll) {
+        android.view.Window window = a.getWindow();
+        int sdk = android.os.Build.VERSION.SDK_INT;
+        if (sdk >= 30) window.setDecorFitsSystemWindows(false);
+        else window.getDecorView().setSystemUiVisibility(window.getDecorView().getSystemUiVisibility()
+                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(Color.TRANSPARENT);
+        if (sdk >= 29) {
+            window.setNavigationBarContrastEnforced(false);
+            window.setStatusBarContrastEnforced(false);
+        }
+        if (sdk >= 28) {
+            android.view.WindowManager.LayoutParams params = window.getAttributes();
+            params.layoutInDisplayCutoutMode = sdk >= 30
+                    ? android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    : android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            window.setAttributes(params);
+        }
+        scroll.setClipToPadding(false);
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
+            int left, top, right, bottom, navigation;
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars()
+                        | android.view.WindowInsets.Type.displayCutout());
+                left = bars.left;
+                top = bars.top;
+                right = bars.right;
+                navigation = bars.bottom;
+                bottom = Math.max(bars.bottom, insets.getInsets(android.view.WindowInsets.Type.ime()).bottom);
+            } else {
+                left = insets.getSystemWindowInsetLeft();
+                top = insets.getSystemWindowInsetTop();
+                right = insets.getSystemWindowInsetRight();
+                bottom = insets.getSystemWindowInsetBottom();
+                navigation = Math.min(bottom, insets.getStableInsetBottom());
+            }
+            view.setPadding(left, top, right, 0);
+            scroll.setPadding(0, 0, 0, bottom);
+            root.setNavigationHeight(bottom > navigation ? 0 : navigation);
+            // Some three-button devices still draw a tinted window decoration.
+            // Leave navigation icons and gestures to SystemUI.
+            View decoration = window.findViewById(android.R.id.navigationBarBackground);
+            if (decoration != null) decoration.setAlpha(0f);
+            return insets;
+        });
     }
 
     private static int shade(int color, float blackRatio) {
@@ -143,6 +196,20 @@ final class Ui {
 
     // ---- cards and rows ----
 
+    LinearLayout section(LinearLayout body, String heading) {
+        if (heading != null) {
+            TextView h = label(body, heading, 14, textSecondary);
+            h.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            h.setPadding(0, dp(20), 0, dp(5));
+            h.setTag("setting:" + heading);
+            if (android.os.Build.VERSION.SDK_INT >= 28) h.setAccessibilityHeading(true);
+        }
+        LinearLayout rows = new LinearLayout(a);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        body.addView(rows, wrap(heading == null ? dp(10) : 0));
+        return rows;
+    }
+
     /** A card of rows, with a heading above it if one is given. Added to {@code body}. */
     LinearLayout card(LinearLayout body, String heading) {
         return card(body, heading, 0);
@@ -160,7 +227,7 @@ final class Ui {
         }
         LinearLayout g = new LinearLayout(a);
         g.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bgDrawable = new GradientDrawable();
+        GradientDrawable bgDrawable = new GlassSurface();
         bgDrawable.setColor(card);
         bgDrawable.setCornerRadius(radius);
         if (stroke != 0) bgDrawable.setStroke(dp(2), stroke);
@@ -193,15 +260,16 @@ final class Ui {
             LinearLayout actions = new LinearLayout(a);
             actions.addView(r, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
             ImageButton info = new ImageButton(a);
-            info.setBackground(ripple());
+            GlassSurface.apply(info, GlassSurface.Style.INFO);
             info.setImageResource(R.drawable.ic_ui_info);
             info.setScaleType(ImageButton.ScaleType.CENTER_INSIDE);
-            info.setColorFilter(accent);
+            info.setColorFilter(settings ? textSecondary : accent);
             info.setContentDescription(a.getString(R.string.settings_help_button, label));
             info.setTooltipText(info.getContentDescription());
             info.setOnClickListener(v -> Dialogs.builder(a)
                     .setTitle(label).setMessage(help).setPositiveButton(android.R.string.ok, null).show());
-            actions.addView(info, new LinearLayout.LayoutParams(dp(48), LinearLayout.LayoutParams.MATCH_PARENT));
+            actions.setGravity(Gravity.CENTER_VERTICAL);
+            actions.addView(info, new LinearLayout.LayoutParams(dp(44), dp(44)));
             group.addView(actions);
         }
         return d;
@@ -217,10 +285,10 @@ final class Ui {
         group.addView(createRow(label, detail, control, dp(8), dp(16), click));
     }
 
-    /** HyperOS-style home row with a rounded colour icon. */
+    /** Category and search results use the same inset and glyph treatment. */
     TextView leadingRow(LinearLayout group, int iconRes, int color,
                         String title, String detail, String value, View.OnClickListener click) {
-        if (group.getChildCount() > 0) separator(group, dp(63));
+        if (group.getChildCount() > 0) separator(group, dp(50));
 
         LinearLayout trailing = new LinearLayout(a);
         trailing.setGravity(Gravity.CENTER_VERTICAL);
@@ -232,19 +300,23 @@ final class Ui {
         }
         if (click != null) trailing.addView(chevron());
 
-        LinearLayout row = createRow(title, detail, trailing, dp(11), dp(16), click);
+        LinearLayout row = createRow(title, detail, trailing, dp(10), 0, click);
         ImageView leading = new ImageView(a);
         leading.setImageResource(iconRes);
-        leading.setColorFilter(Color.WHITE);
-        leading.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        leading.setPadding(0, 0, 0, 0);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setShape(GradientDrawable.RECTANGLE);
-        bg.setCornerRadius(dp(11));
-        bg.setColor(color);
-        leading.setBackground(bg);
-        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(35), dp(35));
-        iconParams.rightMargin = dp(12);
+        boolean light = Color.luminance(this.bg) > .5;
+        int tone = light ? shade(color, .26f) : tint(color, .38f);
+        if (iconRes == R.drawable.ic_ui_home_vm) {
+            tone = error;
+            ((TextView) ((LinearLayout) row.getChildAt(0)).getChildAt(0)).setTextColor(error);
+        }
+        leading.setColorFilter(tone);
+        leading.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        leading.setPadding(dp(5), dp(5), dp(5), dp(5));
+        GlassSurface tile = GlassSurface.of(a, GlassSurface.Style.ICON);
+        tile.setColor((color & 0xFFFFFF) | (light ? 0x1A000000 : 0x32000000));
+        leading.setBackground(tile);
+        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(31), dp(31));
+        iconParams.setMarginEnd(dp(13));
         row.addView(leading, 0, iconParams);
         group.addView(row);
         return detail != null
@@ -257,10 +329,11 @@ final class Ui {
         LinearLayout r = new LinearLayout(a);
         if (label != null) r.setTag("setting:" + label);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(dp(16), padV, padRight, padV);
+        r.setPadding(settings ? dp(6) : dp(16), padV, settings ? dp(5) : padRight, padV);
         r.setMinimumHeight(rowHeight);
         if (click != null) {
-            r.setBackground(ripple());
+            if (settings) GlassSurface.apply(r, GlassSurface.Style.ROW);
+            else r.setBackground(ripple());
             r.setOnClickListener(click);
             r.setOnTouchListener((v, event) -> {
                 switch (event.getActionMasked()) {
@@ -284,8 +357,13 @@ final class Ui {
         }
         LinearLayout texts = new LinearLayout(a);
         texts.setOrientation(LinearLayout.VERTICAL);
-        label(texts, label, 17, textPrimary);
-        if (detail != null) label(texts, detail, 13, textSecondary);
+        TextView name = label(texts, label, 17, textPrimary);
+        if (settings) name.setLetterSpacing(-.014f);
+        if (detail != null) {
+            TextView sub = label(texts, detail, 13, textSecondary);
+            if (settings) sub.setPadding(0, dp(2), 0, 0);
+        }
+        if (settings) texts.setPaddingRelative(0, 0, dp(8), 0);
         r.addView(texts, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         r.addView(trailing);
         return r;
@@ -298,17 +376,18 @@ final class Ui {
      */
     Switch switchRow(LinearLayout group, String label, String detail, boolean on,
                      CompoundButton.OnCheckedChangeListener changed) {
-        Switch toggle = new Switch(a);
+        Switch toggle = new GlassControls.Toggle(a);
+        toggle.setContentDescription(label);
         toggle.setChecked(on);
         toggle.setOnCheckedChangeListener(changed);
-        controlRow(group, label, detail, toggle, v -> toggle.toggle());
+        controlRow(group, label, detail, toggle, v -> { if (toggle.isEnabled()) toggle.toggle(); });
         return toggle;
     }
 
     /** A grey note at the foot of a card: what applies at the next boot, a default, a caveat. */
     void footer(LinearLayout card, CharSequence note) {
         TextView t = label(card, note, 13, textSecondary);
-        t.setPadding(dp(16), dp(2), dp(16), dp(14));
+        t.setPadding(settings ? 0 : dp(16), dp(2), settings ? 0 : dp(16), dp(14));
     }
 
     /** A line of a check: a mark in the colour of the verdict, what was checked, the finding. */
@@ -337,7 +416,14 @@ final class Ui {
         words.addView(l);
         TextView f = new TextView(a);
         f.setText(words(finding));
-        f.setTextColor(color == ok ? textSecondary : color);
+        if (a instanceof SetupActivity) {
+            l.setTextColor(Color.WHITE);
+            l.setShadowLayer(dp(3), 0, dp(1), Color.BLACK);
+            f.setShadowLayer(dp(3), 0, dp(1), Color.BLACK);
+            f.setTextColor(color == ok ? 0xDEFFFFFF : color);
+        } else {
+            f.setTextColor(color == ok ? textSecondary : color);
+        }
         f.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         words.addView(f);
         row.addView(words, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
@@ -372,10 +458,7 @@ final class Ui {
         t.setLineSpacing(0, 1.2f);
         t.setTypeface(Typeface.MONOSPACE);
         t.setTextIsSelectable(true);
-        GradientDrawable bgDrawable = new GradientDrawable();
-        bgDrawable.setColor(card);
-        bgDrawable.setCornerRadius(dp(8));
-        t.setBackground(bgDrawable);
+        GlassSurface.apply(t, GlassSurface.Style.FIELD);
         t.setPadding(dp(12), dp(10), dp(12), dp(10));
         parent.addView(t, wrap(dp(12)));
         return t;
@@ -399,7 +482,7 @@ final class Ui {
         b.setText(words(label));
         b.setAllCaps(false);
         b.setOnClickListener(click);
-        b.setBackgroundTintList(ColorStateList.valueOf(card));
+        GlassSurface.apply(b, GlassSurface.Style.ACTION);
         b.setTextColor(accent);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -412,15 +495,15 @@ final class Ui {
     /** The guide's forward button: filled with the accent. */
     void primary(Button b) {
         b.setAllCaps(false);
-        b.setBackgroundTintList(ColorStateList.valueOf(accent));
-        b.setTextColor(Color.BLACK);
+        GlassSurface.apply(b, GlassSurface.Style.PRIMARY);
+        b.setTextColor(textPrimary);
         b.setMinWidth(dp(120));
     }
 
     /** The guide's back button: flat, in the secondary grey. */
     void flat(Button b) {
         b.setAllCaps(false);
-        b.setBackgroundTintList(ColorStateList.valueOf(bg));
+        GlassSurface.apply(b, GlassSurface.Style.ACTION);
         b.setTextColor(textSecondary);
     }
 
@@ -436,16 +519,17 @@ final class Ui {
 
     /** The hairline above a row, inset from the card's edge, when the card already has one. */
     private void separator(LinearLayout group) {
-        separator(group, dp(16));
+        separator(group, settings ? 0 : dp(16));
     }
 
     private void separator(LinearLayout group, int leftMarginPx) {
         if (group.getChildCount() == 0) return;
         View v = new View(a);
         v.setTag("home_separator");
-        v.setBackgroundColor(line);
+        v.setBackgroundColor(settings ? (textPrimary & 0xFFFFFF) | 0x29000000 : line);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1);
-        lp.leftMargin = leftMarginPx;
+        if (settings) lp.setMarginStart(leftMarginPx);
+        else lp.leftMargin = leftMarginPx;
         group.addView(v, lp);
     }
 
@@ -453,6 +537,7 @@ final class Ui {
         ImageView chevron = new ImageView(a);
         chevron.setImageResource(R.drawable.ic_ui_chevron);
         chevron.setColorFilter(textSecondary);
+        if (settings) chevron.setAlpha(.65f);
         chevron.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         chevron.setPadding(dp(8), 0, 0, dp(2));
         // The row's own words say where it goes; the glyph itself is punctuation to a reader.
@@ -485,69 +570,20 @@ final class Ui {
     }
 
     private static GradientDrawable glass(int radius, int top, int bottom, int stroke) {
-        GradientDrawable bgDrawable = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+        GradientDrawable bgDrawable = new GlassSurface(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[] {top, bottom});
         bgDrawable.setCornerRadius(radius);
         bgDrawable.setStroke(1, stroke);
         return bgDrawable;
     }
 
-    /**
-     * A custom bottom-sheet single-choice picker in the app's glass/rounded visual language:
-     * no framework Dialogs.Modal list items, a grabber, accent check on the selected row and a
-     * slide-up/fade animation. Used by every settings dropdown.
-     */
+    /** Use the same centered, scrollable glass dialog as confirmations. */
     android.app.Dialog choose(CharSequence title, String[] labels, int checked, ChoiceChoice picked) {
-        final android.app.Dialog dialog = new android.app.Dialog(a);
-        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
-        dialog.setCanceledOnTouchOutside(true);
-
-        FrameLayout wrap = new FrameLayout(a);
-        wrap.setPadding(dp(10), 0, dp(10), dp(14));
-
-        LinearLayout sheet = new LinearLayout(a);
-        sheet.setOrientation(LinearLayout.VERTICAL);
-        sheet.setBackground(sheet(dp(26)));
-        sheet.setClipToOutline(true);
-        sheet.setPadding(dp(6), dp(8), dp(6), dp(8));
-
-        View grab = new View(a);
-        GradientDrawable grabBg = new GradientDrawable();
-        grabBg.setColor(line);
-        grabBg.setCornerRadius(dp(2));
-        grab.setBackground(grabBg);
-        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(38), dp(4));
-        glp.gravity = Gravity.CENTER_HORIZONTAL;
-        glp.topMargin = dp(2);
-        glp.bottomMargin = dp(6);
-        sheet.addView(grab, glp);
-
-        if (title != null && title.length() > 0) {
-            TextView head = new TextView(a);
-            head.setText(title);
-            head.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-            head.setTextColor(textPrimary);
-            head.setTypeface(Typeface.DEFAULT_BOLD);
-            head.setGravity(Gravity.CENTER);
-            head.setPadding(dp(16), dp(8), dp(16), dp(10));
-            sheet.addView(head);
-        }
-
-        ScrollView choices = new ScrollView(a);
-        choices.setVerticalScrollBarEnabled(false);
+        int choiceColor = GlassSurface.ink(a);
         LinearLayout list = new LinearLayout(a);
         list.setOrientation(LinearLayout.VERTICAL);
-        choices.addView(list, new FrameLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT));
-        if (labels.length > 8) {
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(54 * 8));
-            sheet.addView(choices, clp);
-        } else {
-            sheet.addView(choices, new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        }
-
+        Dialogs.Modal dialog = Dialogs.builder(a).setTitle(title).setView(list)
+                .setNegativeButton(android.R.string.cancel, null).create();
         for (int i = 0; i < labels.length; i++) {
             final int which = i;
             boolean selected = i == checked;
@@ -555,7 +591,7 @@ final class Ui {
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setMinimumHeight(dp(52));
             row.setPadding(dp(16), dp(11), dp(14), dp(11));
-            row.setBackground(ripple());
+            GlassSurface.apply(row, selected ? GlassSurface.Style.SELECTED : GlassSurface.Style.ROW);
             row.setContentDescription(labels[i]);
             row.setSelected(selected);
             row.setAccessibilityDelegate(new View.AccessibilityDelegate() {
@@ -577,13 +613,16 @@ final class Ui {
             TextView label = new TextView(a);
             label.setText(labels[i]);
             label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-            label.setTextColor(selected ? accent : textPrimary);
-            if (selected) label.setTypeface(Typeface.DEFAULT_BOLD);
+            label.setTextColor(choiceColor);
+            if (selected) {
+                label.setTypeface(Typeface.DEFAULT_BOLD);
+                label.setPaddingRelative(0, 0, dp(10), 0);
+            }
             row.addView(label, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
             if (selected) {
                 ImageView mark = new ImageView(a);
                 mark.setImageResource(R.drawable.ic_ui_check_circle);
-                mark.setColorFilter(accent);
+                mark.setColorFilter(choiceColor);
                 mark.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
                 row.addView(mark, new LinearLayout.LayoutParams(dp(22), dp(22)));
             }
@@ -595,63 +634,12 @@ final class Ui {
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         }
 
-        View divider = new View(a);
-        divider.setBackgroundColor(line);
-        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, dp(0.5f)));
-        dlp.leftMargin = dp(14);
-        dlp.rightMargin = dp(14);
-        dlp.topMargin = dp(4);
-        sheet.addView(divider, dlp);
-
-        TextView cancel = new TextView(a);
-        cancel.setText(android.R.string.cancel);
-        cancel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        cancel.setTextColor(accent);
-        cancel.setTypeface(Typeface.DEFAULT_BOLD);
-        cancel.setGravity(Gravity.CENTER);
-        cancel.setMinHeight(dp(52));
-        cancel.setBackground(ripple());
-        cancel.setOnClickListener(v -> dialog.dismiss());
-        sheet.addView(cancel, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(52)));
-
-        FrameLayout.LayoutParams sheetLp = new FrameLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        sheetLp.gravity = Gravity.BOTTOM;
-        wrap.addView(sheet, sheetLp);
-        dialog.setContentView(wrap);
-
-        android.view.Window w = dialog.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(0));
-            w.setGravity(Gravity.BOTTOM);
-            w.setWindowAnimations(R.style.Animation_Idroid_Sheet);
-            android.view.WindowManager.LayoutParams lp = w.getAttributes();
-            lp.width = android.view.WindowManager.LayoutParams.MATCH_PARENT;
-            lp.height = android.view.WindowManager.LayoutParams.WRAP_CONTENT;
-            lp.gravity = Gravity.BOTTOM;
-            lp.dimAmount = 0.28f;
-            lp.flags |= android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND;
-            // Frost the activity behind the sheet (Android 12+ / HyperOS cross-window blur).
-            if (android.os.Build.VERSION.SDK_INT >= 31) {
-                lp.flags |= android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
-                w.setBackgroundBlurRadius(dp(22));
-            }
-            w.setAttributes(lp);
-        }
-        // Also blur the activity itself so the frosted backdrop works even if the OEM
-        // disables cross-window blur.
-        final View backdrop = a.getWindow() != null ? a.getWindow().getDecorView() : null;
-        if (android.os.Build.VERSION.SDK_INT >= 31 && backdrop != null) {
-            Dialogs.blurBackdrop(backdrop, dp(10));
-        }
-        dialog.setOnDismissListener(d -> {
-            if (android.os.Build.VERSION.SDK_INT >= 31 && backdrop != null) {
-                Dialogs.unblurBackdrop(backdrop);
-            }
-        });
         dialog.show();
+        if (checked >= 0 && checked < list.getChildCount()) {
+            View current = list.getChildAt(checked);
+            current.post(() -> current.requestRectangleOnScreen(
+                    new android.graphics.Rect(0, 0, current.getWidth(), current.getHeight()), true));
+        }
         return dialog;
     }
 

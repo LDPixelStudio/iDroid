@@ -85,9 +85,7 @@ final class InstallHistory {
         close.setMinHeight(dp(40));
         close.setGravity(Gravity.CENTER);
         close.setPadding(dp(14), 0, dp(14), 0);
-        android.util.TypedValue outValue = new android.util.TypedValue();
-        activity.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, outValue, true);
-        if (outValue.resourceId != 0) close.setBackgroundResource(outValue.resourceId);
+        GlassSurface.apply(close, GlassSurface.Style.ACTION);
         close.setOnClickListener(v -> dialog.dismiss());
         card.addView(actions, -1, -2);
         dialog.setContentView(card);

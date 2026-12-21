@@ -687,8 +687,8 @@ final class MacControls extends FrameLayout {
         trackpadBtn.setVisibility(VISIBLE);
         MacTouchMode mode = MacTouchMode.get(panelPrefs);
         trackpadBtn.setColorFilter(mode == MacTouchMode.TOUCHSCREEN ? 0xFFF5F5F7 : Color.BLACK);
-        int color = mode == MacTouchMode.MOUSE ? 0xFF70C5FF
-                : mode == MacTouchMode.TRACKPAD ? 0xFF3DDC84 : 0xFF232326;
+        int color = mode == MacTouchMode.MOUSE ? 0xFFE6E6E6
+                : mode == MacTouchMode.TRACKPAD ? 0xFFBDBDBF : 0xFF232326;
         trackpadBtn.setBackground(pill(color, dp(10)));
         String desc = getContext().getString(mode.label);
         trackpadBtn.setContentDescription(desc);
@@ -863,11 +863,11 @@ final class MacControls extends FrameLayout {
 
     private void styleChip(TextView tv, boolean active) {
         tv.setTextColor(active ? Color.BLACK : 0xFFF5F5F7);
-        tv.setBackground(pill(active ? 0xFF3DDC84 : 0xFF232326, dp(10)));
+        tv.setBackground(pill(active ? 0xFFF2F2F2 : 0xFF232326, dp(10)));
     }
 
     private GradientDrawable pill(int color, int radius) {
-        GradientDrawable d = new GradientDrawable();
+        GradientDrawable d = new GlassSurface();
         d.setColor(color);
         d.setCornerRadius(radius);
         return d;

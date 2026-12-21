@@ -11,7 +11,6 @@ import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.net.ConnectivityManager;
 import android.net.Uri;
 import android.os.Build;
@@ -36,7 +35,9 @@ import java.util.Locale;
  * firmware (downloaded from Apple's servers, DownloadService) and what the first start is
  * like. MainActivity opens it while Setup.needed says so.
  */
-public final class SetupActivity extends Activity {
+public final class SetupActivity extends Activity implements GlassSurface.Host {
+    @Override public boolean forceDarkGlass() { return true; }
+    @Override public GlassSurface.Source glassSource() { return silkBg; }
     private enum Step { WELCOME, DEVICE, GPU, BACKGROUND, FIRMWARE, FIRST_BOOT }
 
     /** An extra: the guide starts at the firmware step (a device whose system Settings deleted). */
@@ -45,7 +46,7 @@ public final class SetupActivity extends Activity {
     static final String GPU_STEP = "dev.idroid.panel.setup.GPU";
 
     private Ui ui;
-    private int WHITE, GREY, GREEN, BLUE, AMBER, RED, CARD;  // the palette (Ui), under the names the code reads
+    private int WHITE, GREY, GREEN, BLUE, AMBER, RED;  // the palette (Ui), under the names the code reads
 
     private Step step = Step.WELCOME;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -60,15 +61,19 @@ public final class SetupActivity extends Activity {
     private boolean probing;
 
     // The firmware step's moving parts, updated in place while a download runs.
-    private ProgressBar progress;
-    private TextView progressText, progressDetail;
+    private TransferPanel progress;
+    private Step displayedStep;
     private String firmwareShape;
     private boolean shownCleaning, shownStaging;
+    private boolean wasDownloadRunning;
     /** A device chosen on the welcome step is being made the app's (Kernel.switchTo takes a moment). */
     private boolean switching;
     /** 向导页同样使用粘性全屏；null 仅在 attach 前。 */
     private ImmersiveMode immersive;
     private int appliedThemeMode = ThemePrefs.SYSTEM;
+    private LinearLayout root;
+    private WelcomeSilkView silkBg;
+    private BootTransitionView bootTransition;
 
     @Override
     protected void attachBaseContext(android.content.Context base) {
@@ -80,14 +85,14 @@ public final class SetupActivity extends Activity {
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         ui = new Ui(this);
-        WHITE = ui.textPrimary;
-        GREY = ui.textSecondary;
+        silkBg = new WelcomeSilkView(this);
+        WHITE = Color.WHITE;
+        GREY = 0xB3FFFFFF;
         GREEN = ui.ok;
         BLUE = ui.info;
         AMBER = ui.warn;
         RED = ui.error;
-        CARD = ui.card;
-        LinearLayout root = new LinearLayout(this);
+        root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(ui.bg);
         int pad = dp(24);
@@ -122,7 +127,14 @@ public final class SetupActivity extends Activity {
         primary(next);
         bar.addView(next);
         root.addView(bar);
-        setContentView(root);
+        android.widget.FrameLayout container = new android.widget.FrameLayout(this);
+        container.addView(silkBg, new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT));
+        container.addView(root, new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT));
+        setContentView(container);
         // 下载 / 初始化向导也隐藏状态栏与导航栏；root 自身的内边距会叠加刘海安全区。
         immersive = ImmersiveMode.attach(this, root);
 
@@ -171,6 +183,8 @@ public final class SetupActivity extends Activity {
     @Override
     protected void onPause() {
         main.removeCallbacks(tick);
+        if (silkBg != null) silkBg.setRunning(false);
+        if (bootTransition != null) bootTransition.cancel();
         if (immersive != null) immersive.cancel();
         super.onPause();
     }
@@ -204,14 +218,19 @@ public final class SetupActivity extends Activity {
     private void go(Step s) {
         step = s;
         render();
-        scroll.scrollTo(0, 0);
     }
 
     private void render() {
+        render(false);
+    }
+
+    private void render(boolean cleanupRequested) {
+        boolean previousCleanup = shownCleaning;
+        boolean previousRunning = wasDownloadRunning;
         body.removeAllViews();
         progress = null;
         // 解包已经占用空间，返回向导时直接显示进度，不再要求第二份安装空间。
-        shownCleaning = DownloadService.cleaning();
+        shownCleaning = cleanupRequested || DownloadService.cleaning();
         if (DownloadService.running() && !shownCleaning) step = Step.FIRMWARE;
         // No firmware is fetched for a device iOS would not start on: a guide opened at the
         // firmware's step (Settings, after a system is deleted) has the GPU answer first,
@@ -226,17 +245,40 @@ public final class SetupActivity extends Activity {
         stepLabel.setText(n <= 0 ? "" : getString(R.string.setup_step, n, of));
         stepLabel.setVisibility(n <= 0 ? View.GONE : View.VISIBLE);  // the welcome step has none: no empty line
         back.setVisibility(n <= 0 ? View.INVISIBLE : View.VISIBLE);
-        back.setEnabled(!DownloadService.running());
+        back.setEnabled(!shownCleaning && !DownloadService.running());
         next.setText(R.string.next);
         next.setEnabled(!shownCleaning);
         next.setOnClickListener(v -> {
             java.util.List<Step> now = steps();
             int at = now.indexOf(step);
-            if (at >= 0 && at + 1 < now.size()) go(now.get(at + 1));
+            if (at >= 0 && at + 1 < now.size()) {
+                Step target = now.get(at + 1);
+                if (step == Step.WELCOME && bootTransition != null) {
+                    next.setEnabled(false);
+                    bootTransition.play(() -> go(target));
+                } else {
+                    go(target);
+                }
+            }
         });
+        boolean isWelcome = !shownCleaning && step == Step.WELCOME;
+        if (root != null) root.setBackgroundColor(Color.TRANSPARENT);
+        if (silkBg != null) {
+            silkBg.setVisibility(View.VISIBLE);
+            silkBg.setRunning(true);
+        }
+        stepLabel.setGravity(Gravity.CENTER_HORIZONTAL);
+        title.setVisibility(isWelcome ? View.GONE : View.VISIBLE);
+        title.setGravity(Gravity.CENTER_HORIZONTAL);
+        title.setTextColor(WHITE);
+        title.setPadding(0, dp(12), 0, dp(16));
+        android.view.ViewParent bodyParent = body.getParent();
+        if (bodyParent instanceof ScrollView) ((ScrollView) bodyParent).setFillViewport(true);
+        body.setGravity(Gravity.CENTER);
         if (shownCleaning) {
             title.setText(words(getText(R.string.firmware_title)));
-            text(body, getText(R.string.staging_working), 16, WHITE);
+            addProgress();
+            progress.update(getString(R.string.staging_working), -1, "", GREY);
         } else switch (step) {
             case WELCOME: welcome(); break;
             case DEVICE: device(); break;
@@ -246,27 +288,155 @@ public final class SetupActivity extends Activity {
             case FIRST_BOOT: firstBoot(); break;
         }
         next.setAlpha(next.isEnabled() ? 1 : 0.4f);
+        boolean operationChanged = previousCleanup != shownCleaning || previousRunning != wasDownloadRunning;
+        if (displayedStep != step || operationChanged) {
+            scroll.scrollTo(0, 0);
+            if (displayedStep != step) Motion.enter(title, 6);
+            Motion.enter(body, operationChanged ? 7 : 14);
+            displayedStep = step;
+        }
     }
 
     // ---- the steps ----
 
     private void welcome() {
-        title.setText(words(getText(R.string.welcome_title)));
-        // One line of what this is, the choice, then the small print: the page is the
-        // choice's, and fits a phone's screen without scrolling.
-        text(body, getText(R.string.welcome_body), 16, WHITE);
         next.setText(R.string.welcome_start);
-        // Which device: the one the app is now is marked, and another is a tap away. The
-        // words around, the checks and the firmware that follow are the chosen one's.
-        TextView choose = text(body, getString(R.string.welcome_choose), 13, GREY);
-        choose.setPadding(0, dp(4), 0, 0);
         Device current = Device.current(this);
-        for (Device d : Device.listed()) deviceRow(d, d == current);
-        // What Start leads to and under whose license (each row says how much it downloads).
-        text(body, getText(R.string.welcome_note), 13, GREY);
-        // Until the switch is made the app is still the device before: Start waits for it, or
-        // the steps that follow would be that one's.
+
+        android.view.ViewParent parent = body.getParent();
+        if (parent instanceof ScrollView) ((ScrollView) parent).setFillViewport(true);
+
+        LinearLayout centerBox = new LinearLayout(this);
+        centerBox.setOrientation(LinearLayout.VERTICAL);
+        centerBox.setGravity(Gravity.CENTER);
+        centerBox.setPadding(0, dp(16), 0, dp(16));
+
+        centerBox.setClipChildren(false);
+        centerBox.setClipToPadding(false);
+
+        bootTransition = new BootTransitionView(this);
+        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(120), dp(120));
+        logoLp.bottomMargin = dp(8);
+        centerBox.addView(bootTransition, logoLp);
+
+        TextView welcomeTitle = new TextView(this);
+        welcomeTitle.setText(words(getText(R.string.welcome_title)));
+        welcomeTitle.setTextColor(Color.WHITE);
+        welcomeTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
+        welcomeTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        welcomeTitle.setGravity(Gravity.CENTER_HORIZONTAL);
+        welcomeTitle.setPadding(0, 0, 0, dp(20));
+        centerBox.addView(welcomeTitle, wrap(0));
+
+        TextView choose = new TextView(this);
+        choose.setText(getString(R.string.welcome_choose));
+        choose.setTextColor(0xB3FFFFFF);
+        choose.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        choose.setGravity(Gravity.CENTER_HORIZONTAL);
+        choose.setPadding(0, 0, 0, dp(12));
+        centerBox.addView(choose, wrap(0));
+
+        centerBox.addView(liquidGlassDropdown(current), wrap(dp(12)));
+
+        TextView note = new TextView(this);
+        note.setText(getText(R.string.welcome_note));
+        note.setTextColor(0x80FFFFFF);
+        note.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        note.setGravity(Gravity.CENTER_HORIZONTAL);
+        note.setPadding(dp(8), dp(12), dp(8), 0);
+        centerBox.addView(note, wrap(0));
+
+        body.addView(centerBox, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
         next.setEnabled(!switching);
+    }
+
+    /** Compact Liquid Glass dropdown pill for choosing the target OS. */
+    private View liquidGlassDropdown(Device current) {
+        LinearLayout pill = new LinearLayout(this);
+        pill.setOrientation(LinearLayout.HORIZONTAL);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setPadding(dp(20), dp(12), dp(18), dp(12));
+        GlassSurface.apply(pill, GlassSurface.Style.SEARCH);
+
+        LinearLayout labels = new LinearLayout(this);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        TextView osName = new TextView(this);
+        osName.setText(current.system + " " + current.version);
+        osName.setTextColor(Color.WHITE);
+        osName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        osName.setTypeface(Typeface.DEFAULT_BOLD);
+        labels.addView(osName);
+
+        TextView sub = new TextView(this);
+        sub.setText(current.name + " · " + (current.installed(this) ? getString(R.string.welcome_installed)
+                : getString(R.string.welcome_download, Setup.bytes(current.downloadTotal()))));
+        sub.setTextColor(0xE0FFFFFF);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        labels.addView(sub);
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.rightMargin = dp(14);
+        pill.addView(labels, lp);
+
+        TextView chevron = new TextView(this);
+        chevron.setText("▾");
+        chevron.setTextColor(0xCCFFFFFF);
+        chevron.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        pill.addView(chevron);
+
+        if (switching) pill.setAlpha(0.5f);
+        else pill.setOnClickListener(v -> showOsDropdown(v, current));
+        return pill;
+    }
+
+    private void showOsDropdown(View anchor, Device current) {
+        LinearLayout menu = new LinearLayout(this);
+        menu.setOrientation(LinearLayout.VERTICAL);
+        menu.setPadding(dp(8), dp(8), dp(8), dp(8));
+        GlassSurface.apply(menu, GlassSurface.Style.PANEL);
+
+        final android.widget.PopupWindow popup = new android.widget.PopupWindow(
+                menu,
+                Math.max(anchor.getWidth(), dp(250)),
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                true);
+        popup.setAnimationStyle(R.style.Animation_Idroid_Dialog);
+        popup.setElevation(dp(16));
+        popup.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+
+        for (Device d : Device.listed()) {
+            boolean chosen = d == current;
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.HORIZONTAL);
+            item.setGravity(Gravity.CENTER_VERTICAL);
+            item.setPadding(dp(14), dp(7), dp(14), dp(7));
+            if (chosen) {
+                GlassSurface.apply(item, GlassSurface.Style.SELECTED);
+            }
+            LinearLayout words = new LinearLayout(this);
+            words.setOrientation(LinearLayout.VERTICAL);
+            TextView name = new TextView(this);
+            name.setText(d.system + " " + d.version);
+            name.setTextColor(Color.WHITE);
+            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            name.setTypeface(Typeface.DEFAULT_BOLD);
+            words.addView(name);
+            TextView detail = new TextView(this);
+            detail.setText(d.name + " · " + (d.installed(this) ? getString(R.string.welcome_installed)
+                    : getString(R.string.welcome_download, Setup.bytes(d.downloadTotal()))));
+            detail.setTextColor(0x99FFFFFF);
+            detail.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            words.addView(detail);
+            item.addView(words, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+            item.setOnClickListener(v -> {
+                popup.dismiss();
+                if (!chosen && !switching) choose(d);
+            });
+            menu.addView(item);
+        }
+        popup.showAsDropDown(anchor, 0, dp(8));
     }
 
     /** One device of the welcome step's choice: its system, then its name and what it costs to have. */
@@ -274,9 +444,7 @@ public final class SetupActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(16), dp(12), dp(16), dp(12));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(CARD);
-        bg.setCornerRadius(dp(12));
+        GlassSurface bg = GlassSurface.of(this, chosen ? GlassSurface.Style.SELECTED : GlassSurface.Style.FIELD);
         if (chosen) bg.setStroke(dp(2), GREEN);
         row.setBackground(bg);
         LinearLayout words = new LinearLayout(this);
@@ -723,14 +891,17 @@ public final class SetupActivity extends Activity {
         shownStaging = hasStaging();
         if (!shownStaging) return;
         Device device = Device.current(this);
-        button(body, getString(R.string.staging_clean), v -> Dialogs.builder(this)
-                .setTitle(getString(R.string.staging_title, device.name))
-                .setMessage(R.string.staging_detail)
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.staging_clean, (dialog, which) -> {
-                    if (device == Device.current(this) && hasStaging()) DownloadService.clean(this, device);
-                    else render();
-                }).show());
+        button(body, getString(R.string.staging_clean), v -> showLiquidGlassConfirm(
+                getString(R.string.staging_title, device.name),
+                getString(R.string.staging_detail),
+                getString(R.string.staging_clean),
+                true,
+                () -> {
+                    if (device == Device.current(this) && hasStaging()) {
+                        DownloadService.clean(this, device);
+                        render(true);
+                    } else render();
+                }));
     }
 
     /** The install's step, in words (the notification shows it too). */
@@ -746,6 +917,35 @@ public final class SetupActivity extends Activity {
         }
     }
 
+    /** Small circular Liquid Glass "?" button that opens a Liquid Glass help popup. */
+    private View helpBadge(CharSequence helpText) {
+        TextView q = new TextView(this);
+        q.setText("?");
+        q.setTextColor(Color.WHITE);
+        q.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        q.setTypeface(Typeface.DEFAULT_BOLD);
+        q.setGravity(Gravity.CENTER);
+        GlassSurface.apply(q, GlassSurface.Style.ACTION);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(26), dp(26));
+        lp.leftMargin = dp(8);
+        q.setLayoutParams(lp);
+        q.setOnClickListener(v -> showLiquidGlassHelp(helpText));
+        return q;
+    }
+
+    private void showLiquidGlassHelp(CharSequence helpText) {
+        Dialogs.builder(this).setMessage(helpText).show();
+    }
+
+    private void showLiquidGlassConnections() {
+        FirmwareConnectionChooser.show(this, ui, this::render);
+    }
+
+    private void addProgress() {
+        progress = new TransferPanel(this);
+        body.addView(progress, wrap(dp(16)));
+    }
+
     private void firmware() {
         title.setText(words(getText(R.string.firmware_title)));
         firmwareShape = firmwareShape();
@@ -756,13 +956,26 @@ public final class SetupActivity extends Activity {
         next.setEnabled(false);
         String total = Setup.bytes(FirmwareDownload.total(this));
         Device device = Device.current(this);
-        text(body, getString(R.string.firmware_body, device.version, device.build, device.name, total, device.system), 16, WHITE);
-        offerCleanup();
+        boolean running = DownloadService.running();
+        wasDownloadRunning = running;
+
+        LinearLayout summaryRow = new LinearLayout(this);
+        summaryRow.setOrientation(LinearLayout.HORIZONTAL);
+        summaryRow.setGravity(Gravity.CENTER);
+        summaryRow.setPadding(0, 0, 0, dp(12));
+        TextView summary = new TextView(this);
+        summary.setText(device.system + " " + device.version + " · " + total);
+        summary.setTextColor(WHITE);
+        summary.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        summaryRow.addView(summary);
+        summaryRow.addView(helpBadge(getString(R.string.firmware_body,
+                device.version, device.build, device.name, total, device.system)));
+        body.addView(summaryRow, wrap(0));
+        summaryRow.setVisibility(running ? View.GONE : View.VISIBLE);
+        if (!running) offerCleanup();
         if (DownloadService.localRunning()) {
             text(body, getString(R.string.local_install), 15, WHITE);
-            progress = ui.progress(body, dp(20));
-            progressText = text(body, "", 15, WHITE);
-            progressDetail = text(body, "", 14, GREY);
+            addProgress();
             button(body, getString(R.string.local_cancel), v -> DownloadService.pause(this));
             updateProgress();
             return;
@@ -771,21 +984,37 @@ public final class SetupActivity extends Activity {
             text(body, FirmwareInstall.status.error, 15, RED);
         if (!DownloadService.running() && !FirmwareDownload.downloaded(this)
                 && FirmwareDownload.have(this) == 0 && Setup.storageOkLocal(this)) {
-            button(body, getString(R.string.local_open), v -> {
+            LinearLayout localRow = new LinearLayout(this);
+            localRow.setOrientation(LinearLayout.HORIZONTAL);
+            localRow.setGravity(Gravity.CENTER);
+            Button pickBtn = new Button(this);
+            pickBtn.setText(getString(R.string.local_open));
+            flat(pickBtn);
+            pickBtn.setOnClickListener(v -> {
                 Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
                 pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 startActivityForResult(pick, 42);
             });
-            text(body, getString(R.string.local_hint), 14, GREY);
+            localRow.addView(pickBtn);
+            localRow.addView(helpBadge(getString(R.string.local_hint)));
+            body.addView(localRow, wrap(dp(8)));
         }
         if (DownloadService.installing() || FirmwareDownload.downloaded(this)) {
             // Downloaded: made into the root on this device (FirmwareInstall), which takes minutes.
             item(R.string.firmware_title, getString(R.string.firmware_downloaded), GREEN);
-            text(body, getString(R.string.install_body), 15, WHITE);
+            LinearLayout instRow = new LinearLayout(this);
+            instRow.setOrientation(LinearLayout.HORIZONTAL);
+            instRow.setGravity(Gravity.CENTER);
+            instRow.setPadding(0, dp(4), 0, dp(8));
+            TextView instLabel = new TextView(this);
+            instLabel.setText(R.string.install_start);
+            instLabel.setTextColor(GREY);
+            instLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            instRow.addView(instLabel);
+            instRow.addView(helpBadge(getString(R.string.install_body)));
+            body.addView(instRow, wrap(0));
             if (DownloadService.installing() || DownloadService.running()) {
-                progress = ui.progress(body, dp(20));
-                progressText = text(body, "", 15, WHITE);
-                progressDetail = text(body, "", 14, GREY);
+                addProgress();
                 updateProgress();
             } else {
                 button(body, getString(R.string.install_start), v -> {
@@ -800,19 +1029,16 @@ public final class SetupActivity extends Activity {
             }
             return;
         }
-        boolean running = DownloadService.running();
         if (!running && getSystemService(ConnectivityManager.class).isActiveNetworkMetered())
             text(body, getString(R.string.firmware_metered, total), 15, AMBER);
 
-        progress = ui.progress(body, dp(20));
-        progressText = text(body, "", 15, WHITE);
-        progressDetail = text(body, "", 14, GREY);
+        addProgress();
         updateProgress();
         LinearLayout connections = ui.card(body, null);
         ui.row(connections, getString(R.string.settings_download_connections),
                 FirmwareConnectionChooser.label(this, FirmwareConnectionChooser.get(this)),
-                v -> FirmwareConnectionChooser.show(this, ui, this::render));
-        ui.footer(connections, getString(R.string.settings_download_connections_help));
+                v -> showLiquidGlassConnections());
+        connections.setVisibility(running ? View.GONE : View.VISIBLE);
 
         if (running) {
             button(body, getString(R.string.firmware_pause), v -> DownloadService.pause(this));
@@ -844,15 +1070,26 @@ public final class SetupActivity extends Activity {
      * so, and the download starts from nothing next time. Not while it runs: pause it first.
      */
     private void cancelDownload() {
-        Dialogs.danger(Dialogs.builder(this)
-                .setTitle(getString(R.string.firmware_cancel))
-                .setMessage(getString(R.string.firmware_cancel_detail, Setup.bytes(FirmwareDownload.have(this))))
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.firmware_cancel_confirm, (dialog, which) -> {
+        showLiquidGlassConfirm(
+                getString(R.string.firmware_cancel),
+                getString(R.string.firmware_cancel_detail, Setup.bytes(FirmwareDownload.have(this))),
+                getString(R.string.firmware_cancel_confirm),
+                true,
+                () -> {
                     if (!DownloadService.running()) FirmwareDownload.delete(this);
                     render();
-                })
-                .show());
+                });
+    }
+
+    private void showLiquidGlassConfirm(String titleText, CharSequence message, String confirmLabel,
+                                        boolean danger, Runnable onConfirm) {
+        Dialogs.Modal dialog = Dialogs.builder(this)
+                .setTitle(titleText)
+                .setMessage(message)
+                .setPositiveButton(confirmLabel, (d, which) -> onConfirm.run())
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+        if (danger) Dialogs.danger(dialog);
     }
 
     @Override
@@ -873,17 +1110,17 @@ public final class SetupActivity extends Activity {
             FirmwareInstall.Status i = FirmwareInstall.status;
             boolean on = DownloadService.installing();
             int permille = on ? (int) (i.done * 1000 / FirmwareInstall.total()) : 0;
-            progress.setProgress(permille);
-            progressText.setText(on ? installStep(this) + " · " + permille / 10 + " %" : "");
-            progressDetail.setText(on ? FirmwareInstall.progressDetail(this) : "");
-            progressDetail.setTextColor(GREY);
+            progress.update(on ? installStep(this) : getString(R.string.install_starting),
+                    on && permille > 0 ? permille : -1, on ? FirmwareInstall.progressDetail(this) : "", GREY);
             return;
         }
         FirmwareDownload.Status s = FirmwareDownload.status;
         boolean running = DownloadService.running();
         long done = running ? s.done : FirmwareDownload.have(this);
-        progress.setProgress((int) (done * 1000 / FirmwareDownload.total(this)));
-        progressText.setText(getString(R.string.firmware_progress, Setup.bytes(done), Setup.bytes(FirmwareDownload.total(this))));
+        long total = FirmwareDownload.total(this);
+        int permille = total > 0 ? (int) (done * 1000 / total) : -1;
+        if (running && (s.phase == FirmwareDownload.Phase.VERIFYING ||
+                (s.phase == FirmwareDownload.Phase.CONNECTING && done == 0))) permille = -1;
         String detail = "";
         int color = GREY;
         switch (s.phase) {
@@ -901,8 +1138,8 @@ public final class SetupActivity extends Activity {
                 break;
             default: break;
         }
-        progressDetail.setText(detail);
-        progressDetail.setTextColor(color);
+        progress.update(getString(R.string.firmware_progress, Setup.bytes(done), Setup.bytes(total)),
+                permille, detail, color);
     }
 
     private void firstBoot() {
@@ -968,14 +1205,28 @@ public final class SetupActivity extends Activity {
     }
 
     private Button button(LinearLayout parent, String label, View.OnClickListener click) {
-        return ui.button(parent, label, click);
+        Button b = new Button(this);
+        b.setText(label);
+        flat(b);
+        b.setOnClickListener(click);
+        parent.addView(b, wrap(dp(10)));
+        return b;
     }
 
     private void primary(Button b) {
-        ui.primary(b);
+        b.setAllCaps(false);
+        b.setTextColor(Color.WHITE);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setPadding(dp(24), dp(12), dp(24), dp(12));
+        GlassSurface.apply(b, GlassSurface.Style.PRIMARY);
     }
 
     private void flat(Button b) {
-        ui.flat(b);
+        b.setAllCaps(false);
+        b.setTextColor(0xE6FFFFFF);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        b.setPadding(dp(20), dp(10), dp(20), dp(10));
+        GlassSurface.apply(b, GlassSurface.Style.ACTION);
     }
 }

@@ -6,14 +6,11 @@ import android.app.Dialog;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.DialogInterface;
-import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
@@ -32,7 +29,7 @@ import android.widget.TextView;
 
 /**
  * App-wide modal dialogs in iDroid's own visual language: a blurred, dimmed backdrop and a
- * compact centered frosted-glass card with a horizontal action bar. The small {@link Builder}
+ * compact centered frosted-glass card with stacked actions. The small {@link Builder}
  * API mirrors the AlertDialog calls the app already makes so callers keep their flow while the
  * presentation stays custom.
  */
@@ -144,25 +141,24 @@ final class Dialogs {
 
     static final class Modal extends Dialog {
         private final Context context;
-        private final int accent, textPrimary, textSecondary, line;
+        private final int textPrimary;
         private final TextView titleView;
         private final TextView messageView;
         private final Button positive, negative, neutral;
         private final View backdrop;
         private final int cardWidth;
         private final MaxHeightScrollView bodyScroll;
-        private final boolean hasButtonBar;
+        private final LinearLayout buttons;
         private boolean blurApplied;
 
         Modal(Context context, Builder b) {
             super(context, R.style.Idroid_Dialog_Transparent);
             this.context = context;
-            accent = context.getColor(R.color.accent);
-            textPrimary = context.getColor(R.color.text_primary);
-            textSecondary = context.getColor(R.color.text_secondary);
-            line = context.getColor(R.color.line);
+            textPrimary = GlassSurface.ink(context);
+
             requestWindowFeature(Window.FEATURE_NO_TITLE);
             setCancelable(b.cancelable);
+            setCanceledOnTouchOutside(b.cancelable);
             if (b.cancelListener != null) setOnCancelListener(b.cancelListener);
 
             int[] windowSize = usableWindowSize();
@@ -173,11 +169,7 @@ final class Dialogs {
 
             LinearLayout card = new LinearLayout(context);
             card.setOrientation(LinearLayout.VERTICAL);
-            GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[] {context.getColor(R.color.glass_top), context.getColor(R.color.glass_bottom)});
-            bg.setCornerRadius(dp(22));
-            bg.setStroke(Math.max(1, dp(1)), context.getColor(R.color.glass_line));
-            card.setBackground(bg);
+            GlassSurface.apply(card, GlassSurface.Style.PANEL);
             card.setClipToOutline(true);
             card.setElevation(dp(18));
 
@@ -189,7 +181,7 @@ final class Dialogs {
             LinearLayout content = new LinearLayout(context);
             content.setOrientation(LinearLayout.VERTICAL);
             int bottomInset = count > 0 ? dp(10) : dp(20);
-            content.setPadding(dp(20), dp(19), dp(20), 0);
+            content.setPadding(0, dp(20), 0, 0);
             card.addView(content, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
@@ -200,19 +192,19 @@ final class Dialogs {
             titleView.setTypeface(Typeface.DEFAULT_BOLD);
             titleView.setGravity(Gravity.CENTER);
             titleView.setVisibility(b.title == null || b.title.length() == 0 ? View.GONE : View.VISIBLE);
-            titleView.setPadding(0, 0, 0, dp(8));
+            titleView.setPadding(dp(20), 0, dp(20), dp(8));
             content.addView(titleView, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
             LinearLayout body = new LinearLayout(context);
             body.setOrientation(LinearLayout.VERTICAL);
-            body.setPadding(dp(20), 0, dp(20), bottomInset);
+            body.setPadding(dp(18), 0, dp(18), bottomInset);
 
             messageView = new TextView(context);
             messageView.setId(android.R.id.message);
             messageView.setText(b.message == null ? "" : b.message);
             messageView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-            messageView.setTextColor(textSecondary);
+            messageView.setTextColor((textPrimary & 0xFFFFFF) | 0xD9000000);
             messageView.setGravity(hasCustomBody ? Gravity.START : Gravity.CENTER);
             messageView.setLineSpacing(dp(2), 1.15f);
             messageView.setVisibility(hasMessage ? View.VISIBLE : View.GONE);
@@ -225,7 +217,7 @@ final class Dialogs {
                 }
                 LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                vlp.topMargin = dp(14);
+                vlp.topMargin = dp(hasMessage ? 14 : 2);
                 body.addView(b.view, vlp);
             }
 
@@ -241,7 +233,7 @@ final class Dialogs {
                     row.setGravity(Gravity.CENTER_VERTICAL);
                     row.setMinHeight(dp(48));
                     row.setPadding(dp(6), dp(10), dp(6), dp(10));
-                    row.setBackground(ripple());
+                    GlassSurface.apply(row, GlassSurface.Style.ROW);
                     row.setOnClickListener(v -> {
                         if (isShowing()) dismiss();
                         if (b.itemsListener != null) b.itemsListener.onClick(Modal.this, which);
@@ -255,36 +247,27 @@ final class Dialogs {
                 body.addView(list, llp);
             }
 
-            hasButtonBar = count > 0;
             bodyScroll = new MaxHeightScrollView(context, 0);
             bodyScroll.setVerticalScrollBarEnabled(false);
             bodyScroll.addView(body, new FrameLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
             content.addView(bodyScroll, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-            updateBodyLimit();
-
             positive = button(b.positive, DialogInterface.BUTTON_POSITIVE, true);
             neutral = button(b.neutral, DialogInterface.BUTTON_NEUTRAL, false);
             negative = button(b.negative, DialogInterface.BUTTON_NEGATIVE, false);
-            if (neutral != null) neutral.setTextColor(accent);
-            if (negative != null) negative.setTextColor(textSecondary);
 
+            buttons = new LinearLayout(context);
+            buttons.setOrientation(LinearLayout.VERTICAL);
             if (count > 0) {
-                View divider = new View(context);
-                divider.setBackgroundColor(line);
-                card.addView(divider, new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
-
-                LinearLayout buttons = new LinearLayout(context);
-                buttons.setOrientation(LinearLayout.HORIZONTAL);
-                buttons.setGravity(Gravity.CENTER_VERTICAL);
+                buttons.setPadding(dp(18), 0, dp(18), dp(16));
                 card.addView(buttons, new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, dp(50)));
-                addButton(buttons, neutral, count);
-                addButton(buttons, negative, count);
-                addButton(buttons, positive, count);
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+                addButton(positive);
+                addButton(neutral);
+                addButton(negative);
             }
+            updateBodyLimit();
 
             FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT);
@@ -347,14 +330,14 @@ final class Dialogs {
             button.setText(spec.text);
             button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
             button.setTypeface(Typeface.DEFAULT_BOLD);
-            button.setMinHeight(0);
+            button.setMinHeight(dp(48));
             button.setMinimumHeight(0);
             button.setMinimumWidth(0);
-            button.setPadding(dp(6), 0, dp(6), 0);
+            button.setPadding(dp(12), dp(10), dp(12), dp(10));
             button.setGravity(Gravity.CENTER);
             button.setStateListAnimator(null);
-            button.setBackground(buttonBackground(accent));
-            button.setTextColor(accent);
+            GlassSurface.apply(button, primary ? GlassSurface.Style.PRIMARY : GlassSurface.Style.ACTION);
+            button.setTextColor(textPrimary);
             button.setOnClickListener(v -> {
                 if (isShowing()) dismiss();
                 if (spec.listener != null) spec.listener.onClick(Modal.this, which);
@@ -362,17 +345,12 @@ final class Dialogs {
             return button;
         }
 
-        private void addButton(LinearLayout parent, Button button, int count) {
+        private void addButton(Button button) {
             if (button == null) return;
-            if (parent.getChildCount() > 0) {
-                View sep = new View(context);
-                sep.setBackgroundColor(line);
-                parent.addView(sep, new LinearLayout.LayoutParams(Math.max(1, dp(1)),
-                        LinearLayout.LayoutParams.MATCH_PARENT));
-            }
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.MATCH_PARENT, 1f);
-            parent.addView(button, lp);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            if (buttons.getChildCount() != 0) lp.topMargin = dp(8);
+            buttons.addView(button, lp);
         }
 
         Button getButton(int whichButton) {
@@ -386,7 +364,8 @@ final class Dialogs {
             Button button = getButton(whichButton);
             if (button == null) return;
             button.setTextColor(color);
-            button.setBackground(buttonBackground(color));
+            GlassSurface.apply(button, color == context.getColor(R.color.error)
+                    ? GlassSurface.Style.DANGER : GlassSurface.Style.ACTION);
         }
 
         public void setTitle(CharSequence value) {
@@ -398,20 +377,6 @@ final class Dialogs {
         void setMessage(CharSequence value) {
             messageView.setText(value == null ? "" : value);
             messageView.setVisibility(value == null || value.length() == 0 ? View.GONE : View.VISIBLE);
-        }
-
-        private android.graphics.drawable.Drawable buttonBackground(int color) {
-            GradientDrawable shape = new GradientDrawable();
-            shape.setColor(Color.TRANSPARENT);
-            int rippleColor = (color & 0x00FFFFFF) | 0x26000000;
-            return new RippleDrawable(ColorStateList.valueOf(rippleColor), shape, null);
-        }
-
-        private RippleDrawable ripple() {
-            int rippleColor = (accent & 0x00FFFFFF) | 0x26000000;
-            GradientDrawable shape = new GradientDrawable();
-            shape.setColor(Color.TRANSPARENT);
-            return new RippleDrawable(ColorStateList.valueOf(rippleColor), shape, null);
         }
 
         private int dp(float v) {
@@ -426,14 +391,16 @@ final class Dialogs {
         private void updateBodyLimit() {
             int titleHeight = 0;
             if (titleView.getVisibility() == View.VISIBLE) {
-                int titleWidth = Math.max(0, cardWidth - dp(20) * 2);
+                int titleWidth = cardWidth;
                 titleView.measure(
                         View.MeasureSpec.makeMeasureSpec(titleWidth, View.MeasureSpec.AT_MOST),
                         View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
                 titleHeight = titleView.getMeasuredHeight();
             }
-            int buttonBarHeight = hasButtonBar ? dp(50) + Math.max(1, dp(1)) : 0;
-            int reserved = dp(24) * 2 + dp(19) + titleHeight + buttonBarHeight + dp(4);
+            buttons.measure(View.MeasureSpec.makeMeasureSpec(cardWidth, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            int buttonBarHeight = buttons.getMeasuredHeight();
+            int reserved = dp(24) * 2 + dp(20) + titleHeight + buttonBarHeight + dp(4);
             bodyScroll.setMaxHeight(Math.max(0, usableWindowSize()[1] - reserved));
         }
 
