@@ -976,6 +976,9 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
                     R.drawable.ic_ui_home_device, grey);
         }
         if (current == Device.MAC) {
+            if (current.installed(this))
+                indexSetting(R.string.mac_account_title, "mac account password username name compte mot de passe",
+                        Page.DEVICE, R.drawable.ic_ui_home_device, grey);
             MacDesktop.Config macCfg = MacDesktopPrefs.load(this);
             boolean macSetupVisible = !macCfg.setupDone || showDesktopSetup;
             indexSetting(R.string.mac_desktop_title,
@@ -1436,6 +1439,11 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
                         BatteryLink.setWatchOnCharger(this, checked);
                         refreshAfterToggle(button);
                     });
+        }
+        if (current == Device.MAC && current.installed(this)) {
+            LinearLayout accountGroup = group(null);
+            row(accountGroup, getString(R.string.mac_account_title),
+                    getString(R.string.mac_account_detail), v -> MacAccount.show(this, ui));
         }
         g = group(getString(R.string.settings_advanced));
         String customSerial = Kernel.serial(this);

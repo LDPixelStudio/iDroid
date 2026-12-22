@@ -432,4 +432,23 @@
     <string name="settings_priv_status_shizuku_root">Active (Shizuku Root)</string>
     <string name="settings_priv_status_shizuku_adb">Active (Shizuku ADB)</string>
     <string name="settings_priv_status_waiting">%1$s · Tap to connect or change mode</string>
+    <string name="mac_account_title">macOS Account</string>
+    <string name="mac_account_detail">Customize the visible name and login password</string>
+    <string name="mac_account_name">New display name (optional)</string>
+    <string name="mac_account_current">Current macOS password</string>
+    <string name="mac_account_new">New password (optional)</string>
+    <string name="mac_account_repeat">Confirm new password</string>
+    <string name="mac_account_explanation">Shut down macOS normally first, then open iDroid Settings. This changes the local iDroid account only, not its username or home directory. A password change does not change the existing macOS login keychain password; keep your old password for it.</string>
+    <string name="mac_account_nothing">Enter a new display name or password.</string>
+    <string name="mac_account_bad_name">The name must be at most 80 characters.</string>
+    <string name="mac_account_bad_password">Choose a different password with at least 8 characters.</string>
+    <string name="mac_account_mismatch">Passwords do not match.</string>
+    <string name="mac_account_success">Account updated. Start macOS to see the change.</string>
+    <string name="mac_account_invalid">The account details are invalid.</string>
+    <string name="mac_account_wrong">Incorrect current macOS password. Nothing changed.</string>
+    <string name="mac_account_unsupported">This account is not supported for offline updates. Use macOS Users &amp; Groups instead.</string>
+    <string name="mac_account_busy">macOS must be fully shut down. Finish any installs and reopen iDroid Settings.</string>
+    <string name="mac_account_failure">Could not update the account. The existing password is preserved if account writing failed.</string>
+    <string name="mac_account_unconfirmed">Update could not be confirmed. Do not retry until you check the new password in macOS.</string>
+    <string name="mac_account_unavailable">Install macOS first. This build must include the account helper.</string>
 </resources>

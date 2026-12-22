@@ -412,4 +412,23 @@
     <string name="settings_priv_status_shizuku_root">Actif (Shizuku Root)</string>
     <string name="settings_priv_status_shizuku_adb">Actif (Shizuku ADB)</string>
     <string name="settings_priv_status_waiting">%1$s · Appuie pour te connecter ou changer de mode</string>
+    <string name="mac_account_title">Compte macOS</string>
+    <string name="mac_account_detail">Personnaliser le nom visible et le mot de passe</string>
+    <string name="mac_account_name">Nouveau nom affiché (facultatif)</string>
+    <string name="mac_account_current">Mot de passe macOS actuel</string>
+    <string name="mac_account_new">Nouveau mot de passe (facultatif)</string>
+    <string name="mac_account_repeat">Confirmer le nouveau mot de passe</string>
+    <string name="mac_account_explanation">Éteignez normalement macOS avant de revenir dans les réglages iDroid. Seul le compte local iDroid est modifié, sans renommer son identifiant ni son dossier. Le mot de passe du trousseau macOS existant reste inchangé : conservez votre ancien mot de passe pour celui-ci.</string>
+    <string name="mac_account_nothing">Saisissez un nouveau nom ou un nouveau mot de passe.</string>
+    <string name="mac_account_bad_name">Le nom doit contenir au maximum 80 caractères.</string>
+    <string name="mac_account_bad_password">Choisissez un mot de passe différent contenant au moins 8 caractères.</string>
+    <string name="mac_account_mismatch">Les mots de passe ne correspondent pas.</string>
+    <string name="mac_account_success">Compte modifié. Démarrez macOS pour voir le changement.</string>
+    <string name="mac_account_invalid">Les informations saisies sont invalides.</string>
+    <string name="mac_account_wrong">Mot de passe macOS actuel incorrect. Aucun changement.</string>
+    <string name="mac_account_unsupported">Ce compte ne peut pas être modifié hors ligne. Utilisez Utilisateurs et groupes dans macOS.</string>
+    <string name="mac_account_busy">macOS doit être complètement arrêté. Terminez les installations et rouvrez les réglages iDroid.</string>
+    <string name="mac_account_failure">Échec de modification du compte. Le mot de passe existant reste intact si l’écriture du compte a échoué.</string>
+    <string name="mac_account_unconfirmed">Modification non confirmée. Vérifiez le nouveau mot de passe dans macOS avant de réessayer.</string>
+    <string name="mac_account_unavailable">Installez d’abord macOS. Cette version doit inclure le module de compte.</string>
 </resources>

@@ -646,6 +646,39 @@ final class Kernel {
         return true;
     }
 
+    /** Personal account edit: never write the directory service records while a guest is alive.
+     * Hold the same lock as boot, switching and system deletion until the helper exits. */
+    static synchronized int updateMacAccount(Context c, String name, String old, String password) {
+        if (shuttingDown || Device.current(c) != Device.MAC || !Device.MAC.installed(c)
+                || DownloadService.running() || Installer.busy() || !MacAccount.available(c))
+            return MacAccount.BUSY;
+        if ((process != null && process.isAlive()) || panelAnswers(c)) return MacAccount.BUSY;
+        File[] entries = new File("/proc").listFiles();
+        if (entries == null) return MacAccount.BUSY;
+        for (File entry : entries) {
+            try {
+                Integer.parseInt(entry.getName());
+                try {
+                    if (Os.stat(entry.getPath()).st_uid != android.os.Process.myUid()) continue;
+                } catch (ErrnoException inaccessible) {
+                    // Android intentionally hides foreign processes.
+                    if (inaccessible.errno == android.system.OsConstants.EACCES
+                            || inaccessible.errno == android.system.OsConstants.EPERM
+                            || inaccessible.errno == android.system.OsConstants.ENOENT) continue;
+                    throw inaccessible;
+                }
+                if (exePath(Os.readlink(entry + "/exe")).endsWith("/libikernel.so"))
+                    return MacAccount.BUSY;
+            } catch (NumberFormatException ignored) {
+            } catch (ErrnoException e) {
+                // A process can disappear between stat and readlink. Otherwise conservatively refuse.
+                if (e.errno != android.system.OsConstants.ENOENT
+                        && e.errno != android.system.OsConstants.ESRCH) return MacAccount.BUSY;
+            }
+        }
+        return MacAccount.apply(c, name, old, password);
+    }
+
     /** Restarts macOS with freshly resolved panel geometry when desktop settings change. */
     static synchronized void restartMac(Context c) {
         if (Device.current(c) != Device.MAC || !hasFirmware(c)) return;

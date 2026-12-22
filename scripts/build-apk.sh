@@ -135,6 +135,10 @@ if command -v go >/dev/null; then
   scripts/build-fwprep.sh android
   cp build/android/fwprep "$O/lib/arm64-v8a/libfwprep.so"
   (cd "$O" && zip -q base.apk lib/arm64-v8a/libfwprep.so)
+  # The personal macOS account editor is a pure-Go helper. It uses a private stdin pipe.
+  (cd tools/fwprep && env CGO_ENABLED=0 GOOS=android GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o ../../build/android/macaccount ./macaccount)
+  cp build/android/macaccount "$O/lib/arm64-v8a/libmacaccount.so"
+  (cd "$O" && zip -q base.apk lib/arm64-v8a/libmacaccount.so)
   # The licenses of what it links, Go's and the modules' (the module cache writes a capital
   # as "!" and the small letter), for the settings' license page (SettingsActivity).
   MODS="$(go env GOMODCACHE)"
