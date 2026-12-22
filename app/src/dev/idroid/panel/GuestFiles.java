@@ -51,7 +51,11 @@ final class GuestFiles {
         if (device == Device.MAC) {
             copyCached(c, "assets/audio-mac/iDroidAudio.driver/", new File(root, "Library/Audio/Plug-Ins/HAL/iDroidAudio.driver"));
             copyCached(c, "assets/daemons-mac/", new File(root, "usr/libexec"));
-            daemonJobs(c, root, false, null);
+            boolean jobsReady = daemonJobs(c, root, false, null);
+            if (MacInstallerUI.enabled(c) && jobsReady && copyCached(c, "assets/mac-install-ui/", new File(root, "usr/libexec")) > 0)
+                MacInstallerUI.registerJob(c, root, true);
+            else if (!MacInstallerUI.enabled(c) && MacInstallerUI.registered(root))
+                MacInstallerUI.registerJob(c, root, false);
             timeZone(root, device);
             registry(c, root);
             return;

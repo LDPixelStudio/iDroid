@@ -452,4 +452,22 @@
     <string name="mac_account_unconfirmed">Update could not be confirmed. Do not retry until you check the new password in macOS.</string>
     <string name="mac_account_unavailable">Install macOS first. This build must include the account helper.</string>
     <string name="mac_account_srp_mismatch">The second macOS authentication verifier did not match. Nothing changed. Use Users &amp; Groups instead.</string>
+    <string name="mac_install_title">Install software</string>
+    <string name="mac_install_native">Native launcher (experimental)</string>
+    <string name="mac_install_detail">Open a DMG, PKG or XIP with macOS.</string>
+    <string name="mac_install_toggle_help">Off by default. Uses only macOS native apps and security checks.</string>
+    <string name="mac_install_enable_help">Enable the experimental local launcher? Restart macOS normally and log in afterwards. No software is installed automatically.</string>
+    <string name="mac_install_disable_help">New requests are disabled. A normal macOS restart removes the service from the session.</string>
+    <string name="mac_install_activate">Enable</string>
+    <string name="mac_install_none">No DMG, PKG or XIP in Downloads. Import a file from Android.</string>
+    <string name="mac_install_pick">Choose a file to open in macOS.</string>
+    <string name="mac_install_confirm">Open %1$s with macOS? Continue in its native window. macOS security checks remain active.</string>
+    <string name="mac_install_open">Open in macOS</string>
+    <string name="mac_install_busy">Requesting an open, please wait.</string>
+    <string name="mac_install_requested">Open request sent to macOS. Check the native window; the software is not yet installed.</string>
+    <string name="mac_install_invalid">File missing or unsupported.</string>
+    <string name="mac_install_failed">macOS refused the open request. Try from Finder.</string>
+    <string name="mac_install_unknown">The response from macOS is unknown. Check Finder before retrying.</string>
+    <string name="mac_install_unavailable">Launcher unavailable. Start or restart macOS, log in, then try again. Otherwise open the file in Finder.</string>
+    <string name="mac_install_return">Return to macOS</string>
 </resources>

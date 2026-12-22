@@ -432,4 +432,22 @@
     <string name="mac_account_unconfirmed">Modification non confirmée. Vérifiez le nouveau mot de passe dans macOS avant de réessayer.</string>
     <string name="mac_account_unavailable">Installez d’abord macOS. Cette version doit inclure le module de compte.</string>
     <string name="mac_account_srp_mismatch">Le second vérificateur macOS ne correspond pas. Aucun changement. Utilisez Utilisateurs et groupes dans macOS.</string>
+    <string name="mac_install_title">Installer un logiciel</string>
+    <string name="mac_install_native">Lanceur natif (expérimental)</string>
+    <string name="mac_install_detail">Ouvrir un DMG, PKG ou XIP avec macOS.</string>
+    <string name="mac_install_toggle_help">Désactivé par défaut. Utilise uniquement les applications et protections natives de macOS.</string>
+    <string name="mac_install_enable_help">Activer le lanceur local expérimental ? Redémarrez ensuite macOS normalement et ouvrez votre session. Aucun logiciel ne sera installé automatiquement.</string>
+    <string name="mac_install_disable_help">Les nouvelles demandes sont désactivées. Un redémarrage normal de macOS retire le service de la session.</string>
+    <string name="mac_install_activate">Activer</string>
+    <string name="mac_install_none">Aucun DMG, PKG ou XIP dans Téléchargements. Importez un fichier depuis Android.</string>
+    <string name="mac_install_pick">Choisissez le fichier à ouvrir dans macOS.</string>
+    <string name="mac_install_confirm">Ouvrir %1$s avec macOS ? Continuez ensuite dans la fenêtre native. Les vérifications de macOS restent actives.</string>
+    <string name="mac_install_open">Ouvrir dans macOS</string>
+    <string name="mac_install_busy">Ouverture demandée, veuillez patienter.</string>
+    <string name="mac_install_requested">Demande envoyée à macOS. Vérifiez la fenêtre native ; le logiciel reste à installer.</string>
+    <string name="mac_install_invalid">Fichier absent ou non pris en charge.</string>
+    <string name="mac_install_failed">macOS a refusé la demande. Essayez depuis Finder.</string>
+    <string name="mac_install_unknown">Réponse macOS inconnue. Vérifiez Finder avant de réessayer.</string>
+    <string name="mac_install_unavailable">Lanceur non disponible. Démarrez ou redémarrez macOS, ouvrez votre session puis réessayez. Sinon, ouvrez le fichier depuis Finder.</string>
+    <string name="mac_install_return">Revenir à macOS</string>
 </resources>

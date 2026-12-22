@@ -95,7 +95,10 @@ final class MacFileImport {
                             ClipboardManager clip=(ClipboardManager)a.getSystemService(Context.CLIPBOARD_SERVICE);
                             if(clip!=null)clip.setPrimaryClip(ClipData.newPlainText("SHA-256",done.hash));
                         })
-                        .setPositiveButton(R.string.files_mac_downloads,(d,w)->MacApps.downloads(a))
+                        .setPositiveButton(MacInstallerUI.supported(done.name) ? R.string.mac_install_open : R.string.files_mac_downloads,(d,w)->{
+                            if(MacInstallerUI.supported(done.name)) MacInstallerUI.confirm(a,done.name);
+                            else MacApps.downloads(a);
+                        })
                         .setNegativeButton(android.R.string.ok,null).show();
             });
         },"mac-file-import").start();

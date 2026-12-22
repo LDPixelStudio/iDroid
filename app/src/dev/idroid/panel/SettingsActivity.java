@@ -1233,6 +1233,10 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
             indexSetting(R.string.mac_dmg,
                     "mac dmg disk image extract apps hfs apfs 安装 应用 解包 提取 磁盘映像", Page.APPS,
                     R.drawable.ic_ui_home_apps, champagne);
+            indexSetting(R.string.mac_install_title, "mac install installer pkg xip dmg native logiciel installation", Page.APPS,
+                    R.drawable.ic_ui_home_apps, champagne);
+            indexSetting(R.string.mac_install_native, "mac native launcher install experimental lanceur", Page.APPS,
+                    R.drawable.ic_ui_home_apps, champagne);
             indexSetting(R.string.mac_import_title, "mac import installer dmg pkg xip checksum sha256 fichier", Page.APPS,
                     R.drawable.ic_ui_home_apps, champagne);
             indexSetting(R.string.mac_extra_roots, "finder bureau desktop documents shared folder", Page.APPS,
@@ -1840,6 +1844,10 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
         Device current = Device.current(this);
         LinearLayout g = group(null);
         if (current == Device.MAC) {
+            row(g, getString(R.string.mac_install_title), getString(R.string.mac_install_detail),
+                    v -> MacInstallerUI.choose(this));
+            ui.switchRow(g, getString(R.string.mac_install_native), getString(R.string.mac_install_toggle_help),
+                    MacInstallerUI.enabled(this), (button, enabled) -> MacInstallerUI.setEnabled(this, enabled));
             row(g, getString(R.string.mac_import_title), getString(R.string.mac_import_detail),
                     v -> MacFileImport.pick(this));
             row(g, getString(R.string.mac_dmg), getString(R.string.mac_dmg_detail),
