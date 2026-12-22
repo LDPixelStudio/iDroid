@@ -53,7 +53,7 @@ final class BootSplash {
         c.translate(bounds.left, bounds.top);
         c.clipRect(0, 0, w, h);
         c.drawColor(Color.BLACK);
-        if (silk == null) silk = new SilkMesh(94);
+        if (silk == null) silk = new SilkMesh(app, 94);
         silk.update(w, h, seconds * .85);
         silk.draw(c);
         float intro = ease(seconds / .65f);

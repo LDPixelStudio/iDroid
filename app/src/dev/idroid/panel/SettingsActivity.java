@@ -1469,9 +1469,20 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
         LinearLayout rate = group(null);
         if (current == Device.MAC) {
             boolean desktopOverride = MacDesktopPrefs.load(this).enabled;
+            Device.MacOrientation macOrientation = Device.MacOrientation.current(this);
+            boolean portrait = macOrientation == Device.MacOrientation.PORTRAIT;
+            TextView orientDetailView = ui.row(rate, getString(R.string.settings_mac_orientation),
+                    desktopOverride ? getString(R.string.settings_mac_resolution_desktop_override)
+                            : getString(macOrientation.label),
+                    desktopOverride ? null : v -> chooseMacOrientation(macOrientation));
+            if (desktopOverride && orientDetailView != null) {
+                LinearLayout rowView = (LinearLayout) orientDetailView.getParent().getParent();
+                rowView.setAlpha(0.55f);
+                if (rowView.getChildCount() > 1) rowView.getChildAt(1).setVisibility(View.GONE);
+            }
             Device.MacResolutionCap cap = Device.MacResolutionCap.current(this);
             int[] dm = Device.macLocalDisplayMetrics(this);
-            int[] geom = MacDesktop.resolveLocalGeometry(cap.maxWidth, dm[0], dm[1], dm[2]);
+            int[] geom = MacDesktop.resolveLocalGeometry(cap.maxWidth, dm[0], dm[1], dm[2], portrait);
             String dims = geom[0] + "\u00d7" + geom[1];
             String detail = desktopOverride
                     ? getString(R.string.settings_mac_resolution_desktop_override)
@@ -1479,7 +1490,7 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
                             ? getString(R.string.settings_mac_resolution_auto_detail, dims) : dims;
             TextView detailView = ui.row(rate, getString(R.string.settings_mac_resolution), detail,
                     R.string.settings_mac_resolution_help,
-                    desktopOverride ? null : v -> chooseMacResolution(cap, dm));
+                    desktopOverride ? null : v -> chooseMacResolution(cap, dm, portrait));
             if (desktopOverride && detailView != null) {
                 LinearLayout rowView = (LinearLayout) detailView.getParent().getParent();
                 rowView.setAlpha(0.55f);
@@ -1908,14 +1919,24 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
         }
     }
 
-    private void chooseMacResolution(Device.MacResolutionCap current, int[] dm) {
+    private void chooseMacOrientation(Device.MacOrientation current) {
+        Device.MacOrientation[] orientations = Device.MacOrientation.values();
+        String[] labels = new String[orientations.length];
+        for (int i = 0; i < orientations.length; i++) labels[i] = getString(orientations[i].label);
+        ui.choose(getString(R.string.settings_mac_orientation), labels, current.ordinal(), which -> {
+            orientations[which].save(this);
+            render();
+        });
+    }
+
+    private void chooseMacResolution(Device.MacResolutionCap current, int[] dm, boolean portrait) {
         Device.MacResolutionCap[] all = Device.MacResolutionCap.values();
         int[] allCaps = new int[all.length];
         for (int i = 0; i < all.length; i++) allCaps[i] = all[i].maxWidth;
         int[] choiceCaps = MacDesktop.localResolutionChoiceCaps(allCaps, dm[0], dm[1], dm[2]);
         String[] labels = new String[choiceCaps.length];
         for (int i = 0; i < choiceCaps.length; i++) {
-            int[] g = MacDesktop.resolveLocalGeometry(choiceCaps[i], dm[0], dm[1], dm[2]);
+            int[] g = MacDesktop.resolveLocalGeometry(choiceCaps[i], dm[0], dm[1], dm[2], portrait);
             String dims = g[0] + "\u00d7" + g[1];
             labels[i] = choiceCaps[i] == 0
                     ? getString(R.string.settings_mac_resolution_auto_detail, dims) : dims;

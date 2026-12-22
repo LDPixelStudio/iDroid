@@ -1,72 +1,78 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 package dev.idroid.panel;
 
+import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
-import android.graphics.ColorFilter;
-import android.graphics.LinearGradient;
 import android.graphics.Paint;
-import android.graphics.Shader;
 
-/** Four independent silk strips. Only the vertices change between frames. */
+/** Ribbon geometry shared by the welcome view and the boot surface. */
 final class SilkMesh {
-    private static final int COLS = 64;
-    private static final int[] COLORS = {0x73C8E4, 0x8885DF, 0xFFD4AA, 0x649EC9};
-    private final Bitmap[] strips = new Bitmap[COLORS.length];
-    private final float[][] vertices = new float[COLORS.length][4 * (COLS + 1)];
+    private static final int COLS = 64, ROWS = 40;
+    // Sampled fold heights across the original 1344 x 756 artwork.
+    // Shared vertices keep the translucent intersections seamless.
+    private static final int[][] FOLDS = {
+        {320, 280, 270, 254, 165, 115, 207, 142, 110},
+        {290, 224, 204, 307, 332, 237, 241, 252, 180},
+        {420, 355, 392, 455, 408, 350, 425, 480, 390},
+        {610, 588, 541, 648, 593, 480, 476, 520, 450}
+    };
+    private final Bitmap silk;
     private final Paint texture = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final float[] vertices = new float[(COLS + 1) * (ROWS + 1) * 2];
+    private final float[][] weights = new float[FOLDS.length][vertices.length / 2];
 
-    SilkMesh(int alpha) {
+    SilkMesh(Context context, int alpha) {
+        silk = BitmapFactory.decodeResource(context.getResources(), R.raw.welcome_silk);
         texture.setAlpha(alpha);
-        Paint fade = new Paint();
-        fade.setShader(new LinearGradient(0, 0, 256, 0,
-                new int[] {0, 0xFFFFFFFF, 0xFFFFFFFF, 0},
-                new float[] {0, .23f, .77f, 1}, Shader.TileMode.CLAMP));
-        fade.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN));
-        Paint paint = new Paint();
-        for (int k = 0; k < strips.length; k++) {
-            int c = COLORS[k];
-            Bitmap strip = Bitmap.createBitmap(256, 128, Bitmap.Config.ARGB_8888);
-            paint.setShader(new LinearGradient(0, 0, 0, 128, new int[] {
-                    0xE0000000 | c, 0x81000000 | c, 0x39000000 | c,
-                    0x11000000 | c, 0x52000000 | c, 0xB0000000 | c
-            }, new float[] {0, .018f, .15f, .57f, .96f, 1}, Shader.TileMode.CLAMP));
-            Canvas canvas = new Canvas(strip);
-            canvas.drawPaint(paint);
-            canvas.drawPaint(fade);
-            strips[k] = strip;
+        for (int x = 0; x <= COLS; x++) {
+            for (int y = 0; y <= ROWS; y++) {
+                int i = y * (COLS + 1) + x;
+                float sum = 0.18f;
+                for (int k = 0; k < FOLDS.length; k++) {
+                    int[] fold = FOLDS[k];
+                    int j = Math.min(7, x / 8);
+                    float v = x / 8f - j;
+                    float center = fold[j] + v * (fold[j + 1] - fold[j]);
+                    float d = (756f * y / ROWS - center) / 118f;
+                    sum += weights[k][i] = (float) Math.exp(-d * d);
+                }
+                for (float[] row : weights) row[i] /= sum;
+            }
         }
     }
 
     void update(float w, float h, double t) {
         float width = Math.min(w * 1.24f, h * 1.95f);
         float height = Math.min(width * .72f, h * .78f);
-        for (int k = 0; k < strips.length; k++) {
-            float[] points = vertices[k];
-            double time = t * (.235 + k * .031);
-            for (int x = 0; x <= COLS; x++) {
-                float u = (float) x / COLS;
-                double phase = u * (6.4 + k * .72) + k * 1.74;
-                float center = h * .5f + height * ((k - 1.5f) * .092f
-                        + .144f * (float) Math.sin(phase + .36 * Math.sin(time + u * 3))
-                        + .055f * (float) Math.cos(time - 5 * u + k));
-                float radius = height * (.135f + .084f * (float) Math.cos(phase + time * .64));
-                int i = x * 2;
-                int j = i + 2 * (COLS + 1);
-                points[i] = points[j] = w * .5f + (u - .5f) * width;
-                points[i + 1] = center - radius;
-                points[j + 1] = center + radius;
+        float top = (h - height) * .5f;
+        for (int x = 0; x <= COLS; x++) {
+            float u = (float) x / COLS;
+            for (int y = 0; y <= ROWS; y++) {
+                int i = (y * (COLS + 1) + x) * 2;
+                vertices[i] = (w - width) * .5f + u * width;
+                vertices[i + 1] = top + height * y / ROWS;
+            }
+            for (int k = 0; k < FOLDS.length; k++) {
+                double phase = t * (.235 + k * .031) + k * 1.62 - u * (4.8 + k * .6);
+                float dx = width * .018f * (float) Math.cos(phase * .81);
+                float dy = height * .044f * (float) Math.sin(phase);
+                for (int y = 0; y <= ROWS; y++) {
+                    int i = y * (COLS + 1) + x;
+                    vertices[2 * i] += weights[k][i] * dx;
+                    vertices[2 * i + 1] += weights[k][i] * dy;
+                }
             }
         }
     }
 
-    void setColorFilter(ColorFilter filter) {
+    void setColorFilter(android.graphics.ColorFilter filter) {
         texture.setColorFilter(filter);
     }
 
     void draw(Canvas canvas) {
-        for (int k = 0; k < strips.length; k++) {
-            canvas.drawBitmapMesh(strips[k], COLS, 1, vertices[k], 0, null, 0, texture);
-        }
+        canvas.drawBitmapMesh(silk, COLS, ROWS, vertices, 0, null, 0, texture);
     }
 }

@@ -251,8 +251,11 @@ public final class MainActivity extends Activity {
         if (!mac) return;
         int displayId = MacExternalDisplay.activityDisplayId(this);
         MacExternalDisplay.setLaunchDisplayId(displayId);
+        int localOrientation = Device.MacOrientation.current(this) == Device.MacOrientation.PORTRAIT
+                ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
         setRequestedOrientation(displayId == android.view.Display.DEFAULT_DISPLAY
-                ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                ? localOrientation
                 : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
         if (macExternal != null) macExternal.onActivityDisplayChanged();
     }

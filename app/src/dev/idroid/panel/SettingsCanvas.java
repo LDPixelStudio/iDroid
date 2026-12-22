@@ -39,7 +39,7 @@ final class SettingsCanvas extends LinearLayout implements GlassSurface.Source {
     SettingsCanvas(Context context, int background) {
         super(context);
         paper = background;
-        mesh = new SilkMesh(180);
+        mesh = new SilkMesh(context, 180);
         if (Color.luminance(paper) > .5) {
             mesh.setColorFilter(new ColorMatrixColorFilter(new float[] {
                     0, 0, -.62f, 0, Color.red(paper),

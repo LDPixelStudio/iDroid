@@ -19,7 +19,7 @@ final class WelcomeSilkView extends View implements GlassSurface.Source {
 
     WelcomeSilkView(Context context) {
         super(context);
-        mesh = new SilkMesh(174);
+        mesh = new SilkMesh(context, 174);
     }
 
     void setRunning(boolean active) {
