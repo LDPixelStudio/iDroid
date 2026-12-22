@@ -18,9 +18,9 @@
     <color name="glass_line">#1F000000</color>
 
     <color name="dialog_message">#FF3C3C43</color>
-    <color name="dialog_input_fill">#FFE9E9EB</color>
+    <color name="dialog_input_fill">#FFF2F2F4</color>
 
-    <color name="segment_track">#FFE9E9EB</color>
+    <color name="segment_track">#FFF2F2F4</color>
     <color name="segment_selected">#FFFFFFFF</color>
 
     <color name="quick_ripple">#1F000000</color>

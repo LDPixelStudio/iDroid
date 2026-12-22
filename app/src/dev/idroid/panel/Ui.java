@@ -48,14 +48,14 @@ final class Ui {
     Ui(Activity a) {
         this.a = a;
         settings = a instanceof SettingsActivity;
-        bg = a.getColor(R.color.bg);
-        card = a.getColor(R.color.card);
-        line = a.getColor(R.color.line);
-        textPrimary = a.getColor(R.color.text_primary);
-        textSecondary = a.getColor(R.color.text_secondary);
-        accent = a.getColor(R.color.accent);
-        ok = a instanceof SetupActivity ? Color.WHITE : a.getColor(R.color.ok);
-        info = a.getColor(R.color.info);
+        bg = ThemePrefs.bg(a);
+        card = ThemePrefs.card(a);
+        line = ThemePrefs.line(a);
+        textPrimary = ThemePrefs.textPrimary(a);
+        textSecondary = ThemePrefs.textSecondary(a);
+        accent = ThemePrefs.accent(a);
+        ok = a instanceof SetupActivity ? Color.WHITE : ThemePrefs.ok(a);
+        info = ThemePrefs.info(a);
         warn = a.getColor(R.color.warn);
         error = a.getColor(R.color.error);
         radius = dp(22);
@@ -216,13 +216,15 @@ final class Ui {
     }
 
     /**
-     * The same card, its outline in {@code stroke} where that is not 0: the one the start
-     * notice is framed with, so that the page reads as one warning rather than two cards.
+     * A grouped container of M3E segmented items: each row has its own rounded surface with a
+     * 2dp gap showing the canvas between items (16dp outer corners, 4dp inner corners).
+     * When {@code stroke} is non-zero (e.g. a framed warning), the group stays one single card.
      */
     LinearLayout card(LinearLayout body, String heading, int stroke) {
         if (heading != null) {
-            TextView h = label(body, heading, 13, textSecondary);
-            h.setPadding(dp(18), dp(14), dp(18), dp(2));
+            TextView h = label(body, heading, 12.5f, accent);
+            h.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            h.setPadding(dp(16), dp(18), dp(16), dp(4));
             h.setTag("setting:" + heading);
         }
         LinearLayout g = new LinearLayout(a);
@@ -235,14 +237,93 @@ final class Ui {
         g.setClipToOutline(true);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(heading != null ? 6 : 12);
+        lp.topMargin = dp(heading != null ? 4 : 12);
         body.addView(g, lp);
         return g;
     }
 
+    /** Add a custom composite block (such as the theme selector or brightness slider) as one segmented item. */
+    void addGroupItem(LinearLayout group, View item) {
+        item.setTag(item.getTag() != null ? item.getTag() : "group_item");
+        group.addView(item);
+        scheduleGroupShapes(group);
+    }
+
+    /** Mark a view as a segmented group item; its corner radii follow once the group settles. */
+    private void addRowToGroup(LinearLayout group, View row) {
+        if ("framed_card".equals(group.getTag())) {
+            if (group.getChildCount() > 0) separator(group);
+            group.addView(row);
+            return;
+        }
+        if (settings) {
+            group.addView(row);
+            return;
+        }
+        if (row.getTag() == null) row.setTag("group_item");
+        group.addView(row);
+        scheduleGroupShapes(group);
+    }
+
     /**
-     * A row of a card: its label, a line under it if given (returned, to change), a chevron
-     * and a tap. The separator above a row after the first is the card's own hairline.
+     * Defer the corner recompute to the next layout pass instead of rebuilding every preceding
+     * row's background on each insertion. Live search adds up to 80 rows per keystroke: running
+     * the full walk per insert is O(n²) drawable allocations on the UI thread; posting one
+     * coalesced update per group makes the whole page build O(n).
+     */
+    private void scheduleGroupShapes(LinearLayout group) {
+        if (settings) return;
+        if (Boolean.TRUE.equals(group.getTag(R.id.tag_group_shapes))) return;
+        group.setTag(R.id.tag_group_shapes, Boolean.TRUE);
+        group.post(() -> {
+            group.setTag(R.id.tag_group_shapes, null);
+            updateGroupShapes(group);
+        });
+    }
+
+    private boolean isGroupItem(View v) {
+        return !"footer".equals(v.getTag()) && !"home_separator".equals(v.getTag());
+    }
+
+    void updateGroupShapes(LinearLayout group) {
+        if (settings) return;
+        if ("framed_card".equals(group.getTag())) return;
+        int total = 0;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            if (isGroupItem(group.getChildAt(i))) total++;
+        }
+        int idx = 0;
+        float outer = dp(16), inner = dp(4);
+        int rippleColor = (textPrimary & 0x00FFFFFF) | 0x22000000;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (!isGroupItem(child)) continue;
+            float topR = (idx == 0) ? outer : inner;
+            float botR = (idx == total - 1) ? outer : inner;
+            GradientDrawable bg = new GlassSurface();
+            bg.setColor(card);
+            bg.setCornerRadii(new float[] {topR, topR, topR, topR, botR, botR, botR, botR});
+            boolean clickable = child.isClickable();
+            if (clickable) {
+                GradientDrawable mask = new GradientDrawable();
+                mask.setColor(Color.WHITE);
+                mask.setCornerRadii(new float[] {topR, topR, topR, topR, botR, botR, botR, botR});
+                child.setBackground(new RippleDrawable(ColorStateList.valueOf(rippleColor), bg, mask));
+            } else {
+                child.setBackground(bg);
+            }
+            ViewGroup.LayoutParams rawLp = child.getLayoutParams();
+            if (rawLp instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) rawLp;
+                lp.topMargin = idx == 0 ? 0 : dp(2);
+                child.setLayoutParams(lp);
+            }
+            idx++;
+        }
+    }
+
+    /**
+     * A native Android row: label, optional detail, optional info button. No trailing chevron.
      */
     TextView row(LinearLayout group, String label, String detail, View.OnClickListener click) {
         return row(group, label, detail, 0, click);
@@ -250,14 +331,14 @@ final class Ui {
 
     /** An optional help message, opened independently of the row's action. */
     TextView row(LinearLayout group, String label, String detail, int help, View.OnClickListener click) {
-        separator(group);
-        LinearLayout r = createRow(label, detail, chevron(), dp(12), dp(12), click);
+        LinearLayout r = createRow(label, detail, null, dp(12), dp(16), click);
         TextView d = detail != null ? (TextView) ((LinearLayout) r.getChildAt(0)).getChildAt(1) : null;
         if (help == 0) {
-            group.addView(r);
+            addRowToGroup(group, r);
         } else {
-            // 说明按钮和主操作并排，查看说明时不会触发设置变更或日志收集。
             LinearLayout actions = new LinearLayout(a);
+            if (label != null) actions.setTag("setting:" + label);
+            actions.setGravity(Gravity.CENTER_VERTICAL);
             actions.addView(r, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
             ImageButton info = new ImageButton(a);
             GlassSurface.apply(info, GlassSurface.Style.INFO);
@@ -268,21 +349,21 @@ final class Ui {
             info.setTooltipText(info.getContentDescription());
             info.setOnClickListener(v -> Dialogs.builder(a)
                     .setTitle(label).setMessage(help).setPositiveButton(android.R.string.ok, null).show());
-            actions.setGravity(Gravity.CENTER_VERTICAL);
-            actions.addView(info, new LinearLayout.LayoutParams(dp(44), dp(44)));
-            group.addView(actions);
+            actions.addView(info, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            // Clip the inner row ripple cleanly against the group item's rounded background.
+            actions.setClipToOutline(true);
+            addRowToGroup(group, actions);
         }
         return d;
     }
 
     /**
-     * A row that carries a view on its right instead of a chevron (a switch, a value): the
-     * label on the left, the view on the right, the whole row tappable if asked.
+     * A row that carries a view on its right (a switch, a value): the label on the left, the
+     * control on the right, the whole row tappable if asked.
      */
     void controlRow(LinearLayout group, String label, String detail, View control,
                     View.OnClickListener click) {
-        separator(group);
-        group.addView(createRow(label, detail, control, dp(8), dp(16), click));
+        addRowToGroup(group, createRow(label, detail, control, dp(10), dp(16), click));
     }
 
     /** Category and search results use the same inset and glyph treatment. */
@@ -293,7 +374,9 @@ final class Ui {
         LinearLayout trailing = new LinearLayout(a);
         trailing.setGravity(Gravity.CENTER_VERTICAL);
         if (value != null && !value.isEmpty()) {
-            TextView valueView = label(trailing, value, 15, textSecondary);
+            trailing = new LinearLayout(a);
+            trailing.setGravity(Gravity.CENTER_VERTICAL);
+            TextView valueView = label(trailing, value, 14, textSecondary);
             valueView.setMaxWidth(dp(168));
             valueView.setSingleLine(true);
             valueView.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -318,14 +401,14 @@ final class Ui {
         LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(31), dp(31));
         iconParams.setMarginEnd(dp(13));
         row.addView(leading, 0, iconParams);
-        group.addView(row);
+        addRowToGroup(group, row);
         return detail != null
                 ? (TextView) ((LinearLayout) row.getChildAt(1)).getChildAt(1)
                 : null;
     }
 
-    private LinearLayout createRow(String label, String detail, View trailing,
-                                   int padV, int padRight, View.OnClickListener click) {
+    LinearLayout createRow(String label, String detail, View trailing,
+                           int padV, int padRight, View.OnClickListener click) {
         LinearLayout r = new LinearLayout(a);
         if (label != null) r.setTag("setting:" + label);
         r.setGravity(Gravity.CENTER_VERTICAL);
@@ -335,25 +418,6 @@ final class Ui {
             if (settings) GlassSurface.apply(r, GlassSurface.Style.ROW);
             else r.setBackground(ripple());
             r.setOnClickListener(click);
-            r.setOnTouchListener((v, event) -> {
-                switch (event.getActionMasked()) {
-                    case android.view.MotionEvent.ACTION_DOWN:
-                        v.animate().cancel();
-                        v.animate().scaleX(0.985f).scaleY(0.985f).setDuration(70)
-                                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.5f)).start();
-                        break;
-                    case android.view.MotionEvent.ACTION_UP:
-                    case android.view.MotionEvent.ACTION_CANCEL:
-                        v.animate().cancel();
-                        v.animate().scaleX(1f).scaleY(1f).setDuration(120)
-                                .setInterpolator(new android.view.animation.DecelerateInterpolator())
-                                .start();
-                        break;
-                    default:
-                        break;
-                }
-                return false;
-            });
         }
         LinearLayout texts = new LinearLayout(a);
         texts.setOrientation(LinearLayout.VERTICAL);
@@ -365,7 +429,7 @@ final class Ui {
         }
         if (settings) texts.setPaddingRelative(0, 0, dp(8), 0);
         r.addView(texts, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        r.addView(trailing);
+        if (trailing != null) r.addView(trailing);
         return r;
     }
 
@@ -384,28 +448,32 @@ final class Ui {
         return toggle;
     }
 
-    /** A grey note at the foot of a card: what applies at the next boot, a default, a caveat. */
+    /** A grey note at the foot of a group: sits cleanly on the canvas below the items. */
     void footer(LinearLayout card, CharSequence note) {
         TextView t = label(card, note, 13, textSecondary);
         t.setPadding(settings ? 0 : dp(16), dp(2), settings ? 0 : dp(16), dp(14));
     }
 
-    /** A line of a check: a mark in the colour of the verdict, what was checked, the finding. */
-    void check(LinearLayout body, CharSequence label, String finding, int color) {
+    /** The verdict of a check row, named independently of any palette colour. */
+    enum Verdict { OK, WARN, ERROR, INFO }
+
+    /**
+     * A line of a check: a typographic mark for the verdict, the label, and the finding.
+     * The glyph follows {@code verdict}, never the colour: info and ok share a palette
+     * value, so deriving the mark from the colour would show a success tick for a step
+     * that is still to do.
+     */
+    void check(LinearLayout body, CharSequence label, String finding, int color, Verdict verdict) {
         LinearLayout row = new LinearLayout(a);
         row.setTag("setting:" + label);
-        ImageView mark = new ImageView(a);
-        int icon = color == ok ? R.drawable.ic_ui_check_circle
-                : color == error ? R.drawable.ic_ui_error
-                : color == info ? R.drawable.ic_ui_info
-                : R.drawable.ic_ui_warning;
-        mark.setImageResource(icon);
-        mark.setColorFilter(color);
-        mark.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        LinearLayout.LayoutParams markParams =
-                new LinearLayout.LayoutParams(dp(26), dp(26));
-        markParams.rightMargin = dp(10);
-        row.addView(mark, markParams);
+        TextView mark = new TextView(a);
+        mark.setText(verdict == Verdict.OK ? "✓" : verdict == Verdict.ERROR ? "✕"
+                : verdict == Verdict.WARN ? "!" : "i");
+        mark.setTextColor(color);
+        mark.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        mark.setTypeface(Typeface.DEFAULT_BOLD);
+        mark.setMinWidth(dp(28));
+        row.addView(mark);
         LinearLayout words = new LinearLayout(a);
         words.setOrientation(LinearLayout.VERTICAL);
         TextView l = new TextView(a);
@@ -420,9 +488,9 @@ final class Ui {
             l.setTextColor(Color.WHITE);
             l.setShadowLayer(dp(3), 0, dp(1), Color.BLACK);
             f.setShadowLayer(dp(3), 0, dp(1), Color.BLACK);
-            f.setTextColor(color == ok ? 0xDEFFFFFF : color);
+            f.setTextColor(verdict == Verdict.OK ? 0xDEFFFFFF : color);
         } else {
-            f.setTextColor(color == ok ? textSecondary : color);
+            f.setTextColor(verdict == Verdict.OK ? textSecondary : color);
         }
         f.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         words.addView(f);
@@ -430,12 +498,19 @@ final class Ui {
         body.addView(row, wrap(dp(16)));
     }
 
+    /** Colour-only overload, kept for callers that pass a verdict colour: the glyph
+     *  follows the colour exactly as before (ok/error are unambiguous), and every other
+     *  colour reads as a warning. New callers should pass an explicit {@link Verdict}. */
+    void check(LinearLayout body, CharSequence label, String finding, int color) {
+        check(body, label, finding, color,
+                color == ok ? Verdict.OK : color == error ? Verdict.ERROR : Verdict.WARN);
+    }
+
     /**
      * A row of a card that says something rather than going somewhere: its label and a line
      * under it, with no chevron and nothing to tap (the start notice's "what to expect").
      */
     void noteRow(LinearLayout group, CharSequence title, CharSequence detail) {
-        separator(group);
         LinearLayout r = new LinearLayout(a);
         r.setOrientation(LinearLayout.VERTICAL);
         r.setPadding(dp(16), dp(12), dp(16), dp(12));
@@ -446,7 +521,7 @@ final class Ui {
             TextView d = label(r, detail, 14, warn);
             d.setText(words(detail));
         }
-        group.addView(r);
+        addRowToGroup(group, r);
     }
 
     /** A block of code: monospaced, selectable, on the card's own colour. */

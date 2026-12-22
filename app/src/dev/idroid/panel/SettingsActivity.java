@@ -31,11 +31,12 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.window.OnBackInvokedDispatcher;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.util.List;
 
 /**
@@ -56,22 +57,28 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
     static final String SITE = "https://idroid.run";
     static final String SOURCE = "https://github.com/" + UpdateCheck.REPO;
 
+    private static final String EXTRA_PAGE = "page";
+    private static final String EXTRA_FOCUS = "focus";
+    private static final String EXTRA_TEXT_ASSET = "text";
+
     private Page page = Page.MAIN;
     private String homeQuery = "";
     private String focusSetting;
     private TextView homeEmpty;
     private LinearLayout homeResults;
+    private EditText homeSearchInput;
     private final java.util.List<SearchEntry> searchIndex = new java.util.ArrayList<>();
     private final java.util.Map<Integer, String> searchTranslationCache = new java.util.HashMap<>();
     private java.util.List<android.content.res.Resources> searchLocaleResources;
     private int appliedThemeMode = ThemePrefs.SYSTEM;
+    private boolean appliedMonet;
+    private String appliedModel;
     private String textAsset;  // the TEXT page's: an asset of the APK (the licenses)
     private String hint;       // a choice just made, said under the card it belongs to
     private boolean showDesktopSetup;
     private boolean resumedOnce;
     private boolean micEnabled;
     private boolean restartingMac;
-    private boolean animateNextRender = true;
     private android.animation.ValueAnimator revealAnim;
     private View revealTarget;
     private android.graphics.drawable.Drawable revealRestoreBg;
@@ -146,9 +153,26 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
 
     @Override protected void onResume() {
         super.onResume();
+        // Each instance owns its window: a brightness changed on a subpage must follow us
+        // back, not snap Home to the override it was created with.
+        WindowBrightness.apply(this);
         if (!isFinishing() && (AppLanguage.needsRefresh(this)
-                || appliedThemeMode != ThemePrefs.mode(this))) {
+                || appliedThemeMode != ThemePrefs.mode(this)
+                || appliedMonet != ThemePrefs.monet(this))) {
             recreate();
+            return;
+        }
+        if (!isFinishing() && appliedModel != null
+                && !appliedModel.equals(Device.current(this).model)) {
+            if (logsPendingZip != null && !Device.current(this).model.equals(logsFinishModel)) {
+                logsPendingZip = null;
+                logsFinished = false;
+                logsFinishModel = null;
+                logsFinishOk = false;
+                logsFinishError = null;
+            }
+            if (!available(page)) finish();
+            else recreate();
             return;
         }
         if (rebuildIcons != null && rebuildIcons.isChecked() != panelPrefs.getBoolean(
@@ -169,7 +193,33 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
         }
         if (lanDetail != null) lanDetail.setText(lanSummary());
         if (locationDetail != null) locationDetail.setText(locationSummary());
+        // An async operation started by another instance may have finished while this one
+        // was covered (or may finish while this one is active). Adopt state and deliver any
+        // one-time result once on this resumed page.
+        resumedInstance = new java.lang.ref.WeakReference<>(this);
+        if (page == Page.ABOUT) {
+            if (updateDetail != null && (checking || updateFinished)) applyUpdateResult(updateDetail);
+            deliverPendingUpdateOffer(this);
+        }
+        if (page == Page.SUPPORT) {
+            if (logsDetail != null && (collecting || logsFinished)) applyLogsResult(logsDetail);
+            deliverPendingLogShare(this);
+        }
+        // Home survives a subpage visit, so its index can go stale: a setting changed on the
+        // subpage may have hidden (or revealed) a control the index still offers. Rebuild it
+        // and re-apply the query when returning, instead of serving the old results.
+        if (resumedOnce && page == Page.MAIN) {
+            buildSearchIndex();
+            filterHome(homeQuery);
+        }
         resumedOnce = true;
+    }
+
+    @Override protected void onPause() {
+        if (resumedInstance.get() == this) {
+            resumedInstance = new java.lang.ref.WeakReference<>(null);
+        }
+        super.onPause();
     }
 
     @Override protected void onStop() {
@@ -180,7 +230,75 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
         if (crashes != null) crashes.dismiss();
         super.onStop();
     }
-    private boolean checking, collecting, shuttingDown;
+    private static boolean checking, collecting, shuttingDown;
+    private static java.lang.ref.WeakReference<SettingsActivity> resumedInstance =
+            new java.lang.ref.WeakReference<>(null);
+    // The channel and outcome of the latest update check, kept beside the guard so a newly
+    // opened About page reflects in-flight progress, receives completion live, and never
+    // shows results from a different beta channel.
+    private static int updateSeq;
+    private static boolean checkingBeta;
+    private static boolean updateFinished;
+    private static boolean updateFinishBeta;
+    private static String updateFinishError;
+    private static UpdateCheck.Release updateFinishRelease;
+    private static boolean updateOfferPending;
+    // The originating device model and outcome of the last finished log collection, kept
+    // for the same reason so a pending share or status never crosses to another device.
+    private static int logsSeq;
+    private static String collectingModel;
+    private static boolean logsFinished;
+    private static String logsFinishModel;
+    private static boolean logsFinishOk;
+    private static String logsFinishError;
+    private static java.io.File logsPendingZip;
+
+    private static SettingsActivity activeInstance() {
+        SettingsActivity a = resumedInstance.get();
+        return (a != null && !a.isFinishing() && !a.isDestroyed()) ? a : null;
+    }
+
+    private static void clearUpdateResult() {
+        updateSeq++;
+        checking = false;
+        updateFinished = false;
+        updateFinishError = null;
+        updateFinishRelease = null;
+        updateOfferPending = false;
+    }
+
+    private static void deliverPendingUpdateOffer(SettingsActivity target) {
+        if (!updateOfferPending || updateFinishRelease == null) return;
+        if (updateFinishBeta != UpdateCheck.beta(target)) {
+            clearUpdateResult();
+            return;
+        }
+        UpdateCheck.Release release = updateFinishRelease;
+        updateOfferPending = false;
+        UpdateCheck.offer(target, release, false);
+    }
+
+    private static void clearLogsResult() {
+        logsSeq++;
+        collecting = false;
+        collectingModel = null;
+        logsFinished = false;
+        logsFinishModel = null;
+        logsFinishOk = false;
+        logsFinishError = null;
+        logsPendingZip = null;
+    }
+
+    private static void deliverPendingLogShare(SettingsActivity target) {
+        if (logsPendingZip == null) return;
+        if (!Device.current(target).model.equals(logsFinishModel)) {
+            clearLogsResult();
+            return;
+        }
+        java.io.File zip = logsPendingZip;
+        logsPendingZip = null;
+        LogShare.share(target, zip);
+    }
 
     @Override
     protected void onActivityResult(int request, int result, android.content.Intent data) {
@@ -192,13 +310,16 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
     @Override
     protected void attachBaseContext(android.content.Context base) {
         appliedThemeMode = ThemePrefs.mode(base);
+        appliedMonet = ThemePrefs.monet(base);
         // Keep both user choices: uiMode comes from ThemePrefs, the locale from AppLanguage.
         super.attachBaseContext(AppLanguage.wrap(ThemePrefs.wrap(base)));
     }
 
     @Override
     protected void onCreate(Bundle saved) {
+        if (ThemePrefs.monet(this)) setTheme(R.style.Theme_Idroid_Monet);
         super.onCreate(saved);
+        appliedModel = Device.current(this).model;
         WindowBrightness.apply(this);
         ui = new Ui(this);
         WHITE = ui.textPrimary;
@@ -236,7 +357,7 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
         });
         header.addView(back, new LinearLayout.LayoutParams(dp(46), dp(46)));
         title = new TextView(this);
-        title.setTextSize(28);
+        title.setTextSize(22);
         title.setTextColor(WHITE);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setMaxLines(2);
@@ -256,13 +377,35 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
         setContentView(root);
 
         if (saved != null) {
-            page = Page.valueOf(saved.getString("page", Page.MAIN.name()));
-            if (!available(page)) page = Page.MAIN;  // the device may be another by now
+            page = parsePage(saved.getString("page", Page.MAIN.name()));
+            if (!available(page)) page = Page.MAIN;
             textAsset = saved.getString("text");
             showDesktopSetup = saved.getBoolean("desktop_setup", false);
+        } else {
+            Intent intent = getIntent();
+            if (intent != null && intent.hasExtra(EXTRA_PAGE)) {
+                page = parsePage(intent.getStringExtra(EXTRA_PAGE));
+                if (!available(page)) page = Page.MAIN;
+                textAsset = intent.getStringExtra(EXTRA_TEXT_ASSET);
+                focusSetting = intent.getStringExtra(EXTRA_FOCUS);
+                intent.removeExtra(EXTRA_FOCUS);
+            }
         }
-        if (Build.VERSION.SDK_INT >= 33) takeBack();
         render();
+        if (focusSetting != null) {
+            String wanted = focusSetting;
+            focusSetting = null;
+            scroll.postDelayed(() -> revealSetting(wanted), 180);
+        }
+    }
+
+    private static Page parsePage(String name) {
+        if (name == null) return Page.MAIN;
+        try {
+            return Page.valueOf(name);
+        } catch (IllegalArgumentException e) {
+            return Page.MAIN;
+        }
     }
 
     @Override
@@ -273,24 +416,8 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
         out.putBoolean("desktop_setup", showDesktopSetup);
     }
 
-    @android.annotation.TargetApi(33)
-    private void takeBack() {
-        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack);
-    }
-
-    @Override
-    @SuppressWarnings("deprecation")
-    public void onBackPressed() {  // before Android 13
-        goBack();
-    }
-
     private void goBack() {
-        switch (page) {
-            case MAIN: finish(); return;
-            case TEXT: go(Page.LICENSES); return;
-            case LICENSES: go(Page.ABOUT); return;
-            default: go(Page.MAIN);
-        }
+        finish();
     }
 
     private void go(Page p) {
@@ -298,18 +425,15 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
     }
 
     private void go(Page p, String focusTitle) {
-        page = p;
-        homeQuery = "";
-        focusSetting = focusTitle;
-        hint = null;  // a choice's note belongs to the page it was made on
-        animateNextRender = true;
-        render();
-        scroll.scrollTo(0, 0);
-        if (focusSetting != null) {
-            String wanted = focusSetting;
-            focusSetting = null;
-            scroll.postDelayed(() -> revealSetting(wanted), 80);
+        if (p == Page.MAIN) {
+            finish();
+            return;
         }
+        Intent intent = new Intent(this, SettingsActivity.class);
+        intent.putExtra(EXTRA_PAGE, p.name());
+        if (focusTitle != null) intent.putExtra(EXTRA_FOCUS, focusTitle);
+        if (p == Page.TEXT && textAsset != null) intent.putExtra(EXTRA_TEXT_ASSET, textAsset);
+        startActivity(intent);
     }
 
     private void clearRevealHighlight() {
@@ -339,9 +463,9 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
         clearRevealHighlight();
         revealTarget = target;
         revealRestoreBg = target.getBackground();
-        final int accent = getColor(R.color.accent);
+        final int accent = ui.accent;
         final GradientDrawable pulse = new GradientDrawable();
-        pulse.setCornerRadius(dp(14));
+        pulse.setCornerRadius(dp(8));
         pulse.setColor(accent & 0x00FFFFFF);
         target.setBackground(pulse);
         revealAnim = android.animation.ValueAnimator.ofFloat(0f, 1f, 0f);
@@ -398,6 +522,9 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
         body.removeAllViews();
         body.animate().cancel();
         body.setAlpha(1f);
+        body.setScaleX(1f);
+        body.setScaleY(1f);
+        body.setTranslationX(0f);
         body.setTranslationY(0f);
         boolean home = page == Page.MAIN;
         root.setHome(home);
@@ -408,6 +535,7 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
         back.setVisibility(home ? View.GONE : View.VISIBLE);
         locationDetail = lanDetail = null;
         updateDetail = logsDetail = desktopDetail = macTouchDetail = null;
+        homeSearchInput = null;
         rebuildIcons = null;
         padZoomShown = null;
         switch (page) {
@@ -424,16 +552,6 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
             case TEXT: text(); break;
             case MAC_DESKTOP: macDesktop(); break;
         }
-        if (animateNextRender) {
-            animateNextRender = false;
-            animatePageIn();
-        }
-    }
-
-    private void animatePageIn() {
-        Motion.enter(title, 5);
-        if (back != null && page != Page.MAIN) Motion.enter(back, 5);
-        Motion.enter(body, 12);
     }
 
     // ---- the pages ----
@@ -469,7 +587,7 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
     private boolean available(Page p) {
         Device current = Device.current(this);
         switch (p) {
-            case CONTROLS: return current != Device.WATCH;
+            case CONTROLS: return current.ios() || current == Device.MAC;
             case APPS: return current.ios() || current == Device.MAC;
             case HARDWARE: return current.ios() || Build.VERSION.SDK_INT >= 37;
             case MAC_DESKTOP: return current == Device.MAC;
@@ -510,9 +628,9 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
                 getString(R.string.settings_language), AppLanguage.summary(this), null,
                 v -> go(Page.LANGUAGE));
         g = group(null);
-        ui.leadingRow(g, R.drawable.ic_ui_home_diagnostics, cyan,
+        ui.leadingRow(g, R.drawable.ic_ui_home_diagnostics, orange,
                 getString(R.string.settings_cat_support), null, null, v -> go(Page.SUPPORT));
-        ui.leadingRow(g, R.drawable.ic_ui_home_update, orange,
+        ui.leadingRow(g, R.drawable.ic_ui_home_update, grey,
                 getString(R.string.settings_cat_about), getString(R.string.settings_version, version()), null,
                 v -> go(Page.ABOUT));
         if (!deleting && Kernel.trash(this).exists())
@@ -547,6 +665,7 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
         box.addView(icon, iconParams);
 
         EditText query = new EditText(this);
+        homeSearchInput = query;
         query.setBackground(null);
         query.setHint(R.string.settings_search_hint);
         query.setHintTextColor(ui.textSecondary);
@@ -610,10 +729,34 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
             if (!entry.searchText.contains(q)) continue;
             if (shown >= 80) break;
             ui.leadingRow(homeResults, entry.icon, entry.color,
-                    entry.title, entry.category, null, v -> go(entry.page, entry.targetTitle));
+                    entry.title, entry.category, null,
+                    v -> openSearchResult(entry.page, entry.targetTitle));
             shown++;
         }
         return shown;
+    }
+
+    /**
+     * Open a search result. A result that lives on Home itself (the shutdown row) is revealed
+     * in place: the query is cleared so the home rows come back, then the row is scrolled to.
+     * Routing it through go(Page.MAIN) would finish() this activity and exit Settings, which
+     * is only right for a real Back press.
+     */
+    private void openSearchResult(Page targetPage, String targetTitle) {
+        if (targetPage != Page.MAIN) {
+            go(targetPage, targetTitle);
+            return;
+        }
+        if (homeSearchInput != null) {
+            homeSearchInput.setText("");
+        } else {
+            homeQuery = "";
+            filterHome("");
+        }
+        if (targetTitle != null) {
+            final String wanted = targetTitle;
+            scroll.post(() -> revealSetting(wanted));
+        }
     }
 
     /** Case- and accent-insensitive folding so a query reaches translations without exact accents. */
@@ -782,7 +925,7 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
 
         // DEVICE
         indexSetting(R.string.settings_device,
-                "system device switch ios ipados macos watchos 系统 设备 切换", Page.DEVICE,
+                "system device switch ios ipados macos watchos tvos homeview 系统 设备 切换", Page.DEVICE,
                 R.drawable.ic_ui_home_device, grey);
         indexSetting(R.string.settings_advanced,
                 "advanced serial download connection 高级 序列号 下载 连接", Page.DEVICE,
@@ -911,6 +1054,12 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
             indexOption(getString(themeRes), Page.DISPLAY, themeTitle,
                     "theme appearance " + searchTranslations(themeRes),
                     R.drawable.ic_ui_home_display, indigo);
+        }
+        if (Build.VERSION.SDK_INT >= 31) {
+            indexSetting(R.string.settings_color_style,
+                    "dynamic color monet wallpaper palette 动态取色 壁纸 取色 "
+                            + searchTranslations(R.string.settings_color_style_detail),
+                    Page.DISPLAY, R.drawable.ic_ui_home_display, indigo);
         }
         indexSetting(R.string.settings_appearance,
                 "appearance theme look style 外观 主题 样式", Page.DISPLAY,
@@ -1223,7 +1372,7 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
                 "third party components libraries 第三方 组件 库 开源", Page.LICENSES,
                 R.drawable.ic_ui_info, grey);
         String[] components = {"reims-vgpu", "metal2vulkan", "go-apfs", "lzfse-cgo (LZFSE)",
-                "go-plist", "golang-lru", "Go"};
+                "liblzraven-rs (LZRaven)", "go-plist", "golang-lru", "Go"};
         for (String component : components) {
             indexRaw(component,
                     "license component open source apache mit bsd gpl 许可证 开源 组件 协议 " + component,
@@ -1409,6 +1558,16 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
         // iDroid's rendering, while these three choices only repaint the Android UI.
         LinearLayout appearance = group(getString(R.string.settings_appearance));
         themePicker(appearance);
+        if (Build.VERSION.SDK_INT >= 31) {
+            ui.switchRow(appearance, getString(R.string.settings_color_style),
+                    getString(R.string.settings_color_style_detail),
+                    ThemePrefs.monet(this),
+                    (button, checked) -> {
+                        if (ThemePrefs.monet(this) == checked) return;
+                        ThemePrefs.setMonet(this, checked);
+                        recreate();
+                    });
+        }
         Device current = Device.current(this);
         TextView phoneZoomDetail = null;
         PhoneDisplay phoneDisplay = null;
@@ -1450,12 +1609,16 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
         g = group(getString(R.string.panel_brightness));
         android.widget.SeekBar brightness = new GlassControls.Slider(this);
         android.widget.Switch follow = WindowBrightness.controls(this, null, brightness);
-        ui.controlRow(g, getString(R.string.panel_brightness_follow), null, follow, v -> follow.toggle());
+        follow.setText(null);
+        LinearLayout brightnessBlock = new LinearLayout(this);
+        brightnessBlock.setOrientation(LinearLayout.VERTICAL);
+        brightnessBlock.addView(ui.createRow(getString(R.string.panel_brightness_follow), null, follow, dp(10), dp(16), null));
         LinearLayout.LayoutParams bar = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
         bar.leftMargin = bar.rightMargin = 0;
         bar.bottomMargin = dp(12);
-        g.addView(brightness, bar);
+        brightnessBlock.addView(brightness, bar);
+        ui.addGroupItem(g, brightnessBlock);
         if (current == Device.PHONE) {
             android.content.SharedPreferences prefs = getSharedPreferences("panel", MODE_PRIVATE);
             ui.switchRow(g, getString(R.string.panel_guest), getString(R.string.panel_guest_detail),
@@ -1731,7 +1894,7 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
         logsDetail = ui.row(g, getString(R.string.settings_logs), getString(R.string.settings_logs_detail),
                 R.string.settings_logs_help, v -> shareLogs());
         row(g, getString(R.string.logs_text), getString(R.string.logs_text_detail), v -> previewLogs());
-        if (collecting) logsDetail.setText(R.string.logs_collecting);
+        if (collecting || logsFinished) applyLogsResult(logsDetail);
         g = group(getString(R.string.settings_developer_diagnostics));
         if (current.ios()) {
             row(g, getString(R.string.net_check), getString(R.string.net_check_detail),
@@ -1815,7 +1978,8 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(0, dp(8), 0, dp(8));
         box.setTag("setting:" + getString(R.string.settings_theme));
-        ui.label(box, getString(R.string.settings_theme), 17, ui.textPrimary);
+        TextView themeHeader = ui.label(box, getString(R.string.settings_theme), 16, ui.textPrimary);
+        themeHeader.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
 
         String[] labels = {
                 getString(R.string.theme_system),
@@ -1846,10 +2010,10 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
             TextView item = new TextView(this);
             item.setText(labels[i]);
             item.setGravity(Gravity.CENTER);
-            item.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            item.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
             item.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             item.setContentDescription(labels[i]);
-            item.setTextColor(getColor(i == current ? R.color.text_primary : R.color.text_secondary));
+            item.setTextColor(i == current ? ui.bg : ui.textSecondary);
             android.graphics.drawable.RippleDrawable ripple = new android.graphics.drawable.RippleDrawable(
                     ColorStateList.valueOf(rippleColor), null,
                     new android.graphics.drawable.ColorDrawable(Color.WHITE));
@@ -1881,6 +2045,7 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
             View selected = items[current];
             android.view.ViewGroup.LayoutParams lp = thumb.getLayoutParams();
             lp.width = selected.getWidth();
+            lp.height = selected.getHeight();
             thumb.setLayoutParams(lp);
             thumb.setX(selected.getLeft());
         });
@@ -1889,7 +2054,7 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
                 new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46));
         trackParams.topMargin = dp(10);
         box.addView(segments, trackParams);
-        card.addView(box);
+        ui.addGroupItem(card, box);
     }
 
     private void animateThemeThumb(View thumb, View target) {
@@ -1900,8 +2065,9 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
                 .setInterpolator(new android.view.animation.DecelerateInterpolator(1.2f))
                 .start();
         android.view.ViewGroup.LayoutParams lp = thumb.getLayoutParams();
-        if (lp.width != target.getWidth()) {
+        if (lp.width != target.getWidth() || lp.height != target.getHeight()) {
             lp.width = target.getWidth();
+            lp.height = target.getHeight();
             thumb.setLayoutParams(lp);
         }
     }
@@ -1909,7 +2075,7 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
     private void animateThemeText(TextView[] items, int selected) {
         for (int i = 0; i < items.length; i++) {
             final TextView item = items[i];
-            int target = getColor(i == selected ? R.color.text_primary : R.color.text_secondary);
+            int target = i == selected ? ui.bg : ui.textSecondary;
             android.animation.ValueAnimator color = android.animation.ValueAnimator.ofArgb(
                     item.getCurrentTextColor(), target);
             color.setDuration(130);
@@ -2009,11 +2175,11 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
         edit.setTextColor(WHITE);
         edit.setHintTextColor(GREY);
         edit.setHint(defaultSerial);
-        final int accent = getColor(R.color.accent);
+        final int accent = ui.accent;
         GlassSurface fieldBg = GlassSurface.of(this, GlassSurface.Style.FIELD);
         edit.setBackground(fieldBg);
         edit.setOnFocusChangeListener((v, focused) -> fieldBg.setStroke(
-                Math.max(1, dp(1)), focused ? accent : getColor(R.color.glass_line)));
+                Math.max(1, dp(1)), focused ? accent : ui.line));
         edit.setPadding(dp(14), 0, dp(14), 0);
         edit.setInputType(android.text.InputType.TYPE_CLASS_TEXT
                 | android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
@@ -3023,11 +3189,19 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
 
         LinearLayout g = group(null);
         updateDetail = row(g, getString(R.string.settings_update), getString(R.string.settings_version, version()), v -> checkUpdate());
-        if (checking) updateDetail.setText(R.string.update_checking);
+        if (checking || updateFinished) applyUpdateResult(updateDetail);
         ui.switchRow(g, getString(R.string.settings_beta), getString(R.string.settings_beta_detail), UpdateCheck.beta(this),
                 (button, checked) -> {
                     UpdateCheck.setBeta(this, checked);
-                    if (checked) button.post(this::checkUpdate);  // what turning it on is for
+                    if (checked) {
+                        button.post(this::checkUpdate);  // what turning it on is for
+                    } else {
+                        clearUpdateResult();
+                        if (updateDetail != null) {
+                            updateDetail.setText(getString(R.string.settings_version, version()));
+                            updateDetail.setTextColor(GREY);
+                        }
+                    }
                 });
         ui.footer(g, getString(R.string.settings_beta_note));
         paragraph(getString(R.string.about_body));
@@ -3055,6 +3229,8 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
                 v -> UpdateCheck.open(this, "https://github.com/steelbrain/metal2vulkan"));
         row(g, "go-apfs", "Apache-2.0", v -> UpdateCheck.open(this, "https://github.com/blacktop/go-apfs"));
         row(g, "lzfse-cgo (LZFSE)", "MIT, BSD-3-Clause", v -> UpdateCheck.open(this, "https://github.com/blacktop/lzfse-cgo"));
+        row(g, "liblzraven-rs (LZRaven)", "GPL-2.0-or-later",
+                v -> UpdateCheck.open(this, "https://github.com/GravityLinux/liblzraven-rs"));
         row(g, "go-plist", "BSD", v -> UpdateCheck.open(this, "https://github.com/blacktop/go-plist"));
         row(g, "golang-lru", "MPL-2.0", v -> UpdateCheck.open(this, "https://github.com/hashicorp/golang-lru"));
         row(g, "Go", "BSD-3-Clause", v -> UpdateCheck.open(this, "https://go.dev/LICENSE"));
@@ -3095,29 +3271,74 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
     // ---- what the rows do ----
 
     private void checkUpdate() {
-        if (checking) return;
+        final boolean beta = UpdateCheck.beta(this);
+        if (checking && checkingBeta == beta) return;
+        final int seq = ++updateSeq;
         checking = true;
+        checkingBeta = beta;
+        updateFinished = false;
+        updateFinishError = null;
+        updateFinishRelease = null;
+        updateOfferPending = false;
         if (updateDetail != null) {
             updateDetail.setText(R.string.update_checking);
             updateDetail.setTextColor(GREY);
         }
+        final android.content.Context app = getApplicationContext();
         UpdateCheck.check(this, (newer, error) -> {
+            if (seq != updateSeq) return;
             checking = false;
-            if (isFinishing() || isDestroyed()) return;
-            if (updateDetail != null) {
-                if (error != null) {
-                    updateDetail.setText(getString(R.string.update_failed, error));
-                    updateDetail.setTextColor(RED);
-                } else if (newer == null) {
-                    updateDetail.setText(getString(R.string.update_latest, version()));
-                    updateDetail.setTextColor(SUCCESS);
-                } else {
-                    updateDetail.setText(getString(R.string.update_available, newer.version));
-                    updateDetail.setTextColor(SUCCESS);
+            if (beta != UpdateCheck.beta(app)) {
+                clearUpdateResult();
+                SettingsActivity target = activeInstance();
+                if (target != null && target.page == Page.ABOUT && target.updateDetail != null) {
+                    target.updateDetail.setText(target.getString(R.string.settings_version, target.version()));
+                    target.updateDetail.setTextColor(target.GREY);
                 }
+                return;
             }
-            if (newer != null) UpdateCheck.offer(this, newer, false);
+            updateFinished = true;
+            updateFinishBeta = beta;
+            updateFinishError = error;
+            updateFinishRelease = newer;
+            updateOfferPending = (newer != null);
+            SettingsActivity target = activeInstance();
+            if (target != null && target.page == Page.ABOUT) {
+                if (target.updateDetail != null) target.applyUpdateResult(target.updateDetail);
+                deliverPendingUpdateOffer(target);
+            }
         });
+    }
+
+    /** Show the shared checking/result state on a row, whichever instance started the check. */
+    private void applyUpdateResult(TextView detail) {
+        boolean beta = UpdateCheck.beta(this);
+        if (checking) {
+            if (checkingBeta != beta) {
+                detail.setText(getString(R.string.settings_version, version()));
+                detail.setTextColor(GREY);
+                return;
+            }
+            detail.setText(R.string.update_checking);
+            detail.setTextColor(GREY);
+            return;
+        }
+        if (!updateFinished || updateFinishBeta != beta) {
+            clearUpdateResult();
+            detail.setText(getString(R.string.settings_version, version()));
+            detail.setTextColor(GREY);
+            return;
+        }
+        if (updateFinishError != null) {
+            detail.setText(getString(R.string.update_failed, updateFinishError));
+            detail.setTextColor(RED);
+        } else if (updateFinishRelease == null) {
+            detail.setText(getString(R.string.update_latest, version()));
+            detail.setTextColor(SUCCESS);
+        } else {
+            detail.setText(getString(R.string.update_available, updateFinishRelease.version));
+            detail.setTextColor(SUCCESS);
+        }
     }
 
     /** Read only when opened. No archive, saved history or share intent. */
@@ -3180,8 +3401,16 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
 
     /** The logs in an archive (LogShare), made on a thread of its own, then the share sheet. */
     private void shareLogs() {
-        if (collecting) return;
+        final String model = Device.current(this).model;
+        if (collecting && (collectingModel == null || model.equals(collectingModel))) return;
+        final int seq = ++logsSeq;
         collecting = true;
+        collectingModel = model;
+        logsFinished = false;
+        logsFinishModel = null;
+        logsFinishOk = false;
+        logsFinishError = null;
+        logsPendingZip = null;
         if (logsDetail != null) {
             logsDetail.setText(R.string.logs_collecting);
             logsDetail.setTextColor(GREY);
@@ -3198,15 +3427,54 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
             final java.io.File z = zip;
             final String err = error;
             runOnUiThread(() -> {
+                if (seq != logsSeq) return;
                 collecting = false;
-                if (isFinishing() || isDestroyed()) return;
-                if (logsDetail != null) {
-                    logsDetail.setText(z != null ? getString(R.string.settings_logs_detail) : getString(R.string.logs_failed, err));
-                    logsDetail.setTextColor(z != null ? GREY : RED);
+                collectingModel = null;
+                if (!model.equals(Device.current(app).model)) {
+                    clearLogsResult();
+                    SettingsActivity target = activeInstance();
+                    if (target != null && target.page == Page.SUPPORT && target.logsDetail != null) {
+                        target.logsDetail.setText(R.string.settings_logs_detail);
+                        target.logsDetail.setTextColor(target.GREY);
+                    }
+                    return;
                 }
-                if (z != null) LogShare.share(this, z);
+                logsFinished = true;
+                logsFinishModel = model;
+                logsFinishOk = z != null;
+                logsFinishError = err;
+                logsPendingZip = z;
+                SettingsActivity target = activeInstance();
+                if (target != null && target.page == Page.SUPPORT) {
+                    if (target.logsDetail != null) target.applyLogsResult(target.logsDetail);
+                    deliverPendingLogShare(target);
+                }
             });
         }, "logs").start();
+    }
+
+    /** Show the shared collecting/result state on a row, whichever instance started it. */
+    private void applyLogsResult(TextView detail) {
+        String model = Device.current(this).model;
+        if (collecting) {
+            if (collectingModel != null && !model.equals(collectingModel)) {
+                detail.setText(R.string.settings_logs_detail);
+                detail.setTextColor(GREY);
+                return;
+            }
+            detail.setText(R.string.logs_collecting);
+            detail.setTextColor(GREY);
+            return;
+        }
+        if (!logsFinished || !model.equals(logsFinishModel)) {
+            clearLogsResult();
+            detail.setText(R.string.settings_logs_detail);
+            detail.setTextColor(GREY);
+            return;
+        }
+        detail.setText(logsFinishOk ? getString(R.string.settings_logs_detail)
+                : getString(R.string.logs_failed, logsFinishError));
+        detail.setTextColor(logsFinishOk ? GREY : RED);
     }
 
     private void feedback() {
@@ -3234,6 +3502,12 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
     static String device(android.content.Context c) {
         StringBuilder s = new StringBuilder();
         s.append("- iDroid: ").append(UpdateCheck.currentVersion(c)).append('\n');
+        try (BufferedReader in = new BufferedReader(new InputStreamReader(c.getAssets().open("revision.txt"), "UTF-8"))) {
+            String revision = in.readLine();
+            if (!TextUtils.isEmpty(revision)) s.append("- APK source revision: ").append(revision).append('\n');
+        } catch (IOException ignored) {
+            // Source archives can be built without Git history.
+        }
         s.append("- Device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
                 .append(" (").append(Build.DEVICE).append(")\n");
         if (Build.VERSION.SDK_INT >= 31) s.append("- SoC: ").append(Build.SOC_MANUFACTURER).append(' ').append(Build.SOC_MODEL).append('\n');

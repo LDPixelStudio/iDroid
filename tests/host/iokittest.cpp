@@ -29,6 +29,7 @@
 
 #include "../../kernel/aks.h"
 #include "../../kernel/battery.h"
+#include "../../kernel/carplay_touch.h"
 #include "../../kernel/commpage.h"
 #include "../../kernel/gpu.h"
 #include "../../kernel/hostlink.h"
@@ -98,11 +99,15 @@ bool copy_out(uint64_t dst, const void* src, size_t n) {
 }  // namespace trap
 
 static bool g_test_mac = false;
+static bool g_test_tv = false;
+static bool g_test_homeview = false;
 
 namespace identity {
 unsigned display_scale() { return 2; }
 bool mac() { return g_test_mac; }
-bool phone() { return !g_test_mac; }
+bool homeview() { return g_test_homeview; }
+bool tv() { return g_test_tv || homeview(); }
+bool phone() { return !g_test_mac && !tv(); }
 const Identity& get() {
   static Identity i;
   return i;
@@ -942,9 +947,50 @@ static void test_carplay_touch() {
   expect("rejected create cannot send", report(first), no_device);
   expect("create display touchscreen", create(first, descriptor), 0);
   expect("report before RegisterService", report(first), 0);
+  // A real reader lives in a separate process. Let it exit while the
+  // service is visible, then remove the producer before a new reader starts.
+  auto reader_sees = [](bool attached) {
+    pid_t pid = fork();
+    if (pid == 0) {
+      alarm(5);
+      shm::reset_after_fork();
+      iokit::reset_after_fork();
+      strcpy(g_exe_path, "/usr/libexec/backboardd");
+      g_run_host_threads = true;
+      std::string buttons, display;
+      putCStr(buttons, "<dict><key>IONameMatch</key><string>buttons</string></dict>");
+      putCStr(display, "<dict><key>displayUUID</key><string>12345678-9abc-4000-8000-0123456789ab</string></dict>");
+      const auto service = ask_port(2873, mig::Kobj::kIoMain, 0, buttons);
+      if (service == ~0ull || hid_request(2862, mig::Kobj::kIoObject, service, 0x65737563).ret) _exit(2);
+      while ((ask_port(2873, mig::Kobj::kIoMain, 0, display) != ~0ull) != attached) usleep(1000);
+      _exit(0);
+    }
+    int status;
+    return pid > 0 && waitpid(pid, &status, 0) == pid && status == 0;
+  };
+  expect("first reader publishes display", reader_sees(true), 1);
+  iokit::release_process(proc::self_pid() + 1);
+  expect("unrelated exit leaves display attached", report(first), 0);
+  iokit::release_process(proc::self_pid());
+  expect("dead producer loses report access", report(first), no_device);
+  expect("new reader retires disconnected display", reader_sees(false), 1);
   expect("terminate touchscreen", call_method(first, 1, {}, nullptr, 0, 0).ret, 0);
   expect("terminated touchscreen cannot send", report(first), no_device);
-  expect("recreate touchscreen", create(first, descriptor), 0);
+  // Two threads race to reuse the same terminated client. Only one
+  // Create may win; the other must see the already active source.
+  std::atomic<int> ready{0};
+  int32_t result[2];
+  auto reuse = [&](int slot) {
+    ++ready;
+    while (ready.load() < 2) sched_yield();
+    result[slot] = create(first, descriptor);
+  };
+  std::thread concurrent(reuse, 0);
+  reuse(1);
+  concurrent.join();
+  constexpr int32_t exclusive = static_cast<int32_t>(0xe00002c5);
+  expect("one concurrent Create on one client",
+         (!result[0] && result[1] == exclusive) || (!result[1] && result[0] == exclusive), 1);
   expect("replace touchscreen on a new connection", create(second, descriptor), 0);
   expect("replaced touchscreen cannot send", report(first), no_device);
   expect("close old producer", hid_request(2816, mig::Kobj::kIoConnect, first).ret, 0);
@@ -952,6 +998,50 @@ static void test_carplay_touch() {
   expect("close display producer", hid_request(2816, mig::Kobj::kIoConnect, second).ret, 0);
   expect("closed producer cannot send", report(second), no_device);
   g_exe_path[0] = 0;
+}
+
+// Stop a producer after it cleared the source but before the wake. A
+// reader already waiting on this word gets no further input to wake it.
+static void test_interrupted_carplay_detach() {
+  struct Shared {
+    shm::Lock lock;
+    carplay::TouchQueue queue;
+    std::atomic<uint32_t> ready, changed;
+  };
+  auto* s = shm::make<Shared>();
+  const int32_t owner = proc::self_pid();
+  const int source = s->queue.attach(owner);
+  pid_t child = fork();
+  if (child < 0) { expect("fork display producer", 0, 1); return; }
+  if (child == 0) {
+    shm::reset_after_fork();
+    if (!shm::wait(&s->ready, 0, 5'000'000'000)) _exit(1);
+    shm::Hold hold(s->lock);
+    s->queue.detach(source, [] { _exit(42); });
+    _exit(2);
+  }
+
+  bool notified = false;
+  std::thread reader([&] {
+    shm::wake_all(&s->ready);
+    while (!s->changed.load())
+      if (!shm::wait(&s->changed, 0, 5'000'000'000)) return;
+    notified = !s->queue.source;
+  });
+  int status;
+  expect("producer stopped at display wake", waitpid(child, &status, 0) == child &&
+         WIFEXITED(status) && WEXITSTATUS(status) == 42, 1);
+  {
+    shm::Hold hold(s->lock);  // recover the producer's abandoned lock
+    auto wake = [&] { shm::wake_all(&s->changed); };
+    expect("source cleared before interruption", s->queue.source, 0);
+    expect("unrelated cleanup leaves wake pending", s->queue.release_process(owner + 1, wake), 0);
+    expect("reaper completes interrupted detach", s->queue.release_process(owner, wake), 1);
+    expect("second reap has no work", s->queue.release_process(owner, wake), 0);
+  }
+  reader.join();
+  expect("live display reader receives one detach", notified && s->changed.load() == 1, 1);
+  shm::free(s);
 }
 
 static void test_scaler_host_fallbacks() {
@@ -1957,6 +2047,56 @@ static void test_surface_copyout() {
   expect("empty surface OOL reply does not touch destination", read_value(1, page), 0);
   munmap(mem, page * 2);
 }
+static void test_user_volume() {
+  std::string match, type;
+  putCStr(match, "<dict><key>IOProviderClass</key><string>AppleAPFSContainer</string></dict>");
+  put32(type, 0);
+  const auto iter = ask_port(2804, mig::Kobj::kIoObject, 0, match);
+  const auto node = ask_port(2802, mig::Kobj::kIoIterator, iter);
+  const auto conn = ask_port(2862, mig::Kobj::kIoObject, node, type);
+  expect("open APFS container", conn != ~0ull, 1);
+  if (conn == ~0ull) return;
+  char request[504] = "apfsuuid";
+  strcpy(request + 56, "00000000-0000-4000-8000-000000000001");
+  auto create = [&] { return call_method(conn, 0, {}, request, sizeof request, 4); };
+  uint32_t index = 7;
+  auto role = [&] { return call_method(conn, 9, {}, &index, sizeof index, 2); };
+  expect("no extra User volume on phone", role().ret != 0, 1);
+  expect("phone cannot create guest volume", create().ret != 0, 1);
+  g_test_homeview = true;
+  request[56] = '/';
+  expect("reject malformed guest volume label", create().ret != 0, 1);
+  request[56] = '0';
+  auto reply = create();
+  expect("create guest volume", reply.ret, 0);
+  expect("guest volume index", inbandFrom(std::string(reply.payload.begin(), reply.payload.end())) ==
+                                    std::string(reinterpret_cast<char*>(&index), 4), 1);
+  reply = role();
+  expect("guest User role", inbandFrom(std::string(reply.payload.begin(), reply.payload.end())) ==
+                                 std::string("\x02\0", 2), 1);
+  expect("repeat guest volume request", create().ret, 0);
+  auto lookup = [](const std::string& name) {
+    std::string filter;
+    putCStr(filter, ("<dict><key>IONameMatch</key><string>" + name + "</string></dict>").c_str());
+    return ask_port(2873, mig::Kobj::kIoMain, 0, filter);
+  };
+  const auto volume = lookup(request + 56);
+  expect("find volume by persona name", volume != ~0ull, 1);
+  if (volume != ~0ull) {
+    std::string result, plane, path;
+    expect("read volume name", ask(2810, volume, {}, &result), 0);
+    expect("name round trip", cstrFrom(result) == request + 56 && lookup(cstrFrom(result)) == volume, 1);
+    putCStr(plane, "IOService");
+    expect("read guest path", ask(2826, volume, plane, &result), 0);
+    expect("path uses persona", cstrFrom(result) == std::string("IOService:/AppleAPFSContainer/") + (request + 56), 1);
+    putCStr(path, cstrFrom(result).c_str());
+    expect("path round trip", ask_port(2809, mig::Kobj::kIoMain, 0, path) == volume, 1);
+  }
+  request[56] = '1';
+  expect("preserve existing guest volume", create().ret != 0, 1);
+  g_test_homeview = false;
+}
+
 int main() {
   test_swap();
   const char* tmp = getenv("TMPDIR");
@@ -2075,6 +2215,16 @@ int main() {
       {"props", Val::dictOf({})},
       {"children", Val::arrOf({})},
   });
+  Val guest = Val::dictOf({
+      {"name", Val("Guest")}, {"class", Val("AppleAPFSVolume")},
+      {"chain", Val::arrOf({Val("AppleAPFSVolume"), Val("IOService")})},
+      {"id", Val(24)}, {"planes", Val(1)},
+  });
+  Val apfs = Val::dictOf({
+      {"name", Val("AppleAPFSContainer")}, {"class", Val("AppleAPFSContainer")},
+      {"chain", Val::arrOf({Val("AppleAPFSContainer"), Val("IOService")})},
+      {"id", Val(23)}, {"planes", Val(1)}, {"children", Val::arrOf({guest})},
+  });
   Val keystore = Val::dictOf({
       {"name", Val("AppleKeyStore")},
       {"class", Val("AppleKeyStore")},
@@ -2118,7 +2268,7 @@ int main() {
       {"id", Val(1)},
       {"planes", Val(3)},
       {"props", Val::dictOf({})},
-      {"children", Val::arrOf({service, mouse, pad, hid_node("pointer", 3, 1, 2), hid_node("touchscreen", 4, 0xD, 4), fb, camera, powerSource, platform, dtRoot, surfaceRoot, keystore, resources, scaler, hid_node("compassmotion", 20, 0xFF0C, 0x04), hid_node("compassmotionaccessory", 21, 0xFF0C, 0x08), physicalDisk})},
+      {"children", Val::arrOf({service, mouse, pad, hid_node("pointer", 3, 1, 2), hid_node("touchscreen", 4, 0xD, 4), fb, camera, powerSource, platform, dtRoot, surfaceRoot, keystore, resources, scaler, hid_node("compassmotion", 20, 0xFF0C, 0x04), hid_node("compassmotionaccessory", 21, 0xFF0C, 0x08), physicalDisk, hid_node("buttons", 22, 0x0C, 1), apfs})},
   });
   std::string registry = std::string("\xd3\x00\x00\x00", 4);
   encode(rootVal, true, registry);
@@ -2319,7 +2469,9 @@ int main() {
 
   test_touch_startup();
   test_carplay_touch();
+  test_interrupted_carplay_detach();
   test_keystore();
+  test_user_volume();
   test_aks_ref_key_dispatch();
 
   // Battery interest registration must succeed when the battery link is enabled even
@@ -2405,12 +2557,12 @@ int main() {
   auto sendSwap = [&](const uint32_t ids[5], const int32_t dst[4], uint32_t mask, uint64_t requested = 0) {
     std::string inband(0x2d0, '\0');
     memcpy(&inband[0], &requested, 8);  // timestamp 1: the presentation time asked for
-    memcpy(&inband[0x98], ids, 20);
+    memcpy(&inband[g_test_tv ? 0xd8 : 0x98], ids, 20);
     if (dst) {
       memcpy(&inband[0x11c], dst, 16);
       memcpy(&inband[0x14c], &mask, 4);
     } else {
-      inband.resize(0xac);  // short state: surface IDs only, no rectangles or mask
+      inband.resize(g_test_tv ? 0xec : 0xac);  // short state: surface IDs only, no rectangles or mask
     }
     std::string req;
     put32(req, 5);  // SwapEnd
@@ -2498,6 +2650,19 @@ int main() {
   expect("eventless SwapEnd pins the queued surface once",
          child > 0 && waitpid(child, &status, 0) == child && status == 0, 1);
   g_test_mac = false;
+
+  // The short tvOS 24K312 state ends at 0xec. Its IDs start at 0xd8 even
+  // though it is smaller than the macOS state with the same ID offset.
+  child = fork();
+  if (child == 0) {
+    gpu::available = true;
+    g_test_tv = true;
+    const int start = iosurface::desktop_refs;
+    if (sendSwap(d_ids, nullptr, 0) || iosurface::desktop_refs != start + 1) _exit(1);
+    _exit(0);
+  }
+  expect("tvOS SwapEnd pins the shifted surface",
+         child > 0 && waitpid(child, &status, 0) == child && status == 0, 1);
 
   // Eventless swaps queued on show_swaps (e.g. macOS WindowServer with active GPU host)
   // drop superseded older eventless swaps and release their IOSurface holds immediately,

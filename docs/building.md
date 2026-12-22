@@ -46,7 +46,7 @@ Build each component and pack the APK:
 ```sh
 scripts/build.sh            # ikernel                   -> build/android/ikernel
 scripts/build-camera.sh     # Camera2 guest provider  -> build/camera
-scripts/build-airplay.sh    # screen mirroring encoder  -> build/guest-airplay
+scripts/build-airplay.sh    # AirPlay HEVC + CarPlay ftvc encoder -> build/guest-airplay
 scripts/build-audio.sh      # the speaker's driver      -> build/guest-audio
 scripts/build-gamepad.sh    # controller feedback      -> build/guest-gamepad
 scripts/build-dns.sh        # DNS for Network.framework -> build/guest-dns
@@ -137,6 +137,7 @@ macOS ([`ipsw`](https://github.com/blacktop/ipsw) works too):
 build/host/fwprep ls IMAGE.aea [PATH]
 build/host/fwprep extract IMAGE.aea DEST [PATH]
 build/host/fwprep decrypt IMAGE.aea OUT
+build/host/fwprep ota OTA.aea DEST [DEVICETREE]   # the System volume of a full OTA update
 ```
 
 For a Mac download, **Settings → Apps and files → Extract apps from a DMG**
