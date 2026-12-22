@@ -110,6 +110,7 @@ final class MacAccount {
                     int message = result == 0 ? R.string.mac_account_success
                             : result == 2 ? R.string.mac_account_invalid
                             : result == 3 ? R.string.mac_account_wrong
+                            : result == 8 ? R.string.mac_account_srp_mismatch
                             : result == 4 ? R.string.mac_account_unsupported
                             : result == BUSY ? R.string.mac_account_busy
                             : result == UNCONFIRMED ? R.string.mac_account_unconfirmed

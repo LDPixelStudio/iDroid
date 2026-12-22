@@ -29,6 +29,7 @@ var (
 	errInvalid     = errors.New("invalid request")
 	errPassword    = errors.New("incorrect current password")
 	errUnsupported = errors.New("unsupported account record")
+	errSRP         = errors.New("SRP verifier mismatch")
 )
 
 type request struct {
@@ -57,6 +58,8 @@ func main() {
 			os.Exit(2)
 		case errors.Is(err, errPassword):
 			os.Exit(3)
+		case errors.Is(err, errSRP):
+			os.Exit(8)
 		case errors.Is(err, errUnsupported):
 			os.Exit(4)
 		default:
@@ -119,7 +122,7 @@ func shadow(record map[string]any) (map[string]any, []byte, int, []byte, error) 
 		return nil, nil, 0, nil, errUnsupported
 	}
 	var outer map[string]any
-	if _, err := plist.Unmarshal(raw, &outer); err != nil || len(outer) != 1 {
+	if _, err := plist.Unmarshal(raw, &outer); err != nil || len(outer) < 1 {
 		return nil, nil, 0, nil, errUnsupported
 	}
 	hash, ok := outer["SALTED-SHA512-PBKDF2"].(map[string]any)
@@ -218,7 +221,7 @@ func update(root string, req request) error {
 		return errUnsupported
 	}
 	// No credential reset, even for name-only changes. Only the local shadow-hash account is supported.
-	_, salt, iter, expected, err := shadow(user)
+	outer, salt, iter, expected, err := shadow(user)
 	if err != nil {
 		return err
 	}
@@ -239,6 +242,9 @@ func update(root string, req request) error {
 		// Refuse accounts with other authentication methods, tokens or changed hash formats.
 		if field(user, "authentication_authority") != ";ShadowHash;HASHLIST:<SALTED-SHA512-PBKDF2,SRP-RFC5054-4096-SHA512-PBKDF2>" {
 			return errUnsupported
+		}
+		if err = updateSRP(outer, req.CurrentPassword, req.NewPassword); err != nil {
+			return err
 		}
 		var exists bool
 		bannerPath, bannerInfo, err = checked(root, loginWindow)
@@ -271,9 +277,10 @@ func update(root string, req request) error {
 		if err != nil {
 			return err
 		}
-		raw, err := plist.Marshal(map[string]any{"SALTED-SHA512-PBKDF2": map[string]any{
+		outer["SALTED-SHA512-PBKDF2"] = map[string]any{
 			"salt": fresh, "entropy": entropy, "iterations": iterations,
-		}}, plist.BinaryFormat)
+		}
+		raw, err := plist.Marshal(outer, plist.BinaryFormat)
 		if err != nil {
 			return err
 		}

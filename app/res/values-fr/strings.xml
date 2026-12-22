@@ -431,4 +431,5 @@
     <string name="mac_account_failure">Échec de modification du compte. Le mot de passe existant reste intact si l’écriture du compte a échoué.</string>
     <string name="mac_account_unconfirmed">Modification non confirmée. Vérifiez le nouveau mot de passe dans macOS avant de réessayer.</string>
     <string name="mac_account_unavailable">Installez d’abord macOS. Cette version doit inclure le module de compte.</string>
+    <string name="mac_account_srp_mismatch">Le second vérificateur macOS ne correspond pas. Aucun changement. Utilisez Utilisateurs et groupes dans macOS.</string>
 </resources>

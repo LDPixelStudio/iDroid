@@ -451,4 +451,5 @@
     <string name="mac_account_failure">Could not update the account. The existing password is preserved if account writing failed.</string>
     <string name="mac_account_unconfirmed">Update could not be confirmed. Do not retry until you check the new password in macOS.</string>
     <string name="mac_account_unavailable">Install macOS first. This build must include the account helper.</string>
+    <string name="mac_account_srp_mismatch">The second macOS authentication verifier did not match. Nothing changed. Use Users &amp; Groups instead.</string>
 </resources>
