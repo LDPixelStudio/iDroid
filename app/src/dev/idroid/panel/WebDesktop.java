@@ -12,9 +12,12 @@ import android.os.SystemClock;
 /** Remote view of the existing private Mac panel, only over an explicitly enabled USB network. */
 final class WebDesktop implements WebDesktopHttp.Backend {
     private static WebDesktop selected;
+    private static String requestedSpec;
+    private static long requestedUntil;
     private final Context app;
     private final InetAddress address;
     private final int generation;
+    private final boolean swapAltCmd, naturalScroll;
     private final WebDesktopHttp http;
     private volatile byte[] jpeg;
     private volatile HostSocket panel;
@@ -24,6 +27,7 @@ final class WebDesktop implements WebDesktopHttp.Backend {
     private volatile long inputAt;
     private WebDesktop(Context ctx,InetAddress addr) throws IOException{
         app=ctx.getApplicationContext();address=addr;generation=Kernel.generation();
+        swapAltCmd=MacDesktopPrefs.swapAltCmd(app);naturalScroll=MacDesktop.effectiveNaturalScroll(MacDesktopPrefs.load(app));
         http=new WebDesktopHttp(addr,this,this::valid,()->end(this));
     }
     static synchronized boolean active(){return selected!=null&&!selected.closed;}
@@ -38,6 +42,38 @@ final class WebDesktop implements WebDesktopHttp.Backend {
         s.http.start();new Thread(s::frames,"web-desktop-panel").start();
         BackgroundService.refreshWebNotification();return s.http.url();
     }
+    static boolean usbReady() {
+        try { return usbAddress() != null; } catch (SocketException | RuntimeException e) { return false; }
+    }
+
+    /** Explicit start request, consumed only by the next matching Mac boot.
+     * It is never persisted and cannot start another OS or survive a later boot. */
+    static synchronized void requestAfterBoot(String spec) {
+        requestedSpec = spec;
+        requestedUntil = SystemClock.elapsedRealtime() + 30_000;
+    }
+    static void startRequested(Context c) {
+        final String expected;
+        synchronized (WebDesktop.class) {
+            expected = requestedUntil >= SystemClock.elapsedRealtime() ? requestedSpec : null;
+            requestedSpec = null; requestedUntil = 0;
+        }
+        if (expected == null || Device.current(c) != Device.MAC
+                || !expected.equals(Kernel.cachedMacPanelSpec())) return;
+        Context app = c.getApplicationContext();
+        int generation = Kernel.generation();
+        new Thread(() -> {
+            for (int attempts = 0; attempts < 50; attempts++) {
+                if (generation != Kernel.generation() || Device.current(app) != Device.MAC || !usbReady()) return;
+                if (DisplayLink.listening(PanelLink.socketPath(app).getPath())) {
+                    try { start(app); } catch (IOException | RuntimeException ignored) {}
+                    return;
+                }
+                SystemClock.sleep(200);
+            }
+        }, "web-desktop-after-boot").start();
+    }
+
     private static InetAddress usbAddress() throws SocketException{
         for(NetworkInterface n:Collections.list(NetworkInterface.getNetworkInterfaces())){
             String name=n.getName().toLowerCase(Locale.ROOT);
@@ -91,8 +127,8 @@ final class WebDesktop implements WebDesktopHttp.Backend {
         inputAt=SystemClock.elapsedRealtime();
         if(command.equals("R")){release();return true;}String[] q=command.split(" ");
         if(q[0].equals("P")){int mask=Integer.parseInt(q[1]);lastX=Float.parseFloat(q[2]);lastY=Float.parseFloat(q[3]);return send(packet(0x54504449).putInt(mask).putInt(1).putFloat(lastX).putFloat(lastY));}
-        if(q[0].equals("W"))return send(packet(0x52434449).putFloat(Float.parseFloat(q[1])).putFloat(Float.parseFloat(q[2])).putInt(0).putInt(0));
-        int usage=Integer.parseInt(q[1]);boolean down=q[2].equals("1");if(down)held.add(usage);else held.remove(usage);
+        if(q[0].equals("W")){float sign=naturalScroll?-1f:1f;return send(packet(0x52434449).putFloat(Float.parseFloat(q[1])*sign).putFloat(Float.parseFloat(q[2])*sign).putInt(0).putInt(0));}
+        int usage=Integer.parseInt(q[1]);if(swapAltCmd)usage=MacKeyMap.swapAltCmdUsage(usage);boolean down=q[2].equals("1");if(down)held.add(usage);else held.remove(usage);
         return send(packet(0x594b4449).putInt(7).putInt(usage).putInt(down?1:0).putInt(0));
     }
     @Override public void tick(){if(inputAt!=0&&SystemClock.elapsedRealtime()-inputAt>3000)release();}

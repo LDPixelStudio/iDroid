@@ -136,4 +136,19 @@
     <string name="mac_web_current_geometry">Shared active screen: %1$s</string>
     <string name="mac_web_pending_geometry">Next macOS boot: %1$s. The phone and browser keep the active geometry until restart.</string>
     <string name="mac_web_shared_display">Shared display settings</string>
+    <string name="mac_web_use_desktop_profile">Uses the same Display and input options below. Auto selects 1920 × 1080; another preset or custom resolution remains respected.</string>
+    <string name="mac_web_auto_profile">Auto · 1920 × 1080 in browser mode</string>
+    <string name="mac_web_resolution_help">The Mac boots at the selected resolution. It is shared by the phone, browser and desktop modes. A different resolution requires restarting macOS. Video is not stretched to another aspect ratio.</string>
+    <string name="mac_web_simple_intro">Plug in your phone and enable USB tethering. Open the local address on your computer to use macOS.</string>
+    <string name="mac_web_permission">Local network permission required</string>
+    <string name="mac_web_usb_ready">USB network ready</string>
+    <string name="mac_web_usb_missing">Connect a USB cable and enable tethering</string>
+    <string name="mac_web_allow_lan">Allow local network</string>
+    <string name="mac_web_copy_address">Copy computer address</string>
+    <string name="mac_web_security_help">Experimental · only use a trusted USB cable and PC. Local HTTP is not encrypted. Do not enter sensitive passwords.</string>
+    <string name="mac_web_input_heading">Keyboard and pointer</string>
+    <string name="mac_web_other_methods">Other connection methods</string>
+    <string name="mac_web_other_show">scrcpy, HDMI / DeX and advanced setup</string>
+    <string name="mac_web_other_hide">Hide advanced setup</string>
+    <string name="mac_web_other_options">Advanced connection options</string>
 </resources>

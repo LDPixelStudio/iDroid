@@ -136,4 +136,19 @@
     <string name="mac_web_current_geometry">Écran actif partagé : %1$s</string>
     <string name="mac_web_pending_geometry">Prochain démarrage macOS : %1$s. Le téléphone et le navigateur conservent la géométrie active jusqu’au redémarrage.</string>
     <string name="mac_web_shared_display">Réglages d’affichage communs</string>
+    <string name="mac_web_use_desktop_profile">Utilise les mêmes réglages Affichage et entrée ci-dessous. Auto choisit 1920 × 1080 ; les autres résolutions et la résolution personnalisée sont conservées.</string>
+    <string name="mac_web_auto_profile">Auto · 1920 × 1080 en mode navigateur</string>
+    <string name="mac_web_resolution_help">Le Mac démarre dans la résolution choisie. Elle est commune au téléphone, au navigateur et au mode bureau. Pour en changer, macOS doit redémarrer. L’image n’est pas déformée pour remplir un écran de proportions différentes.</string>
+    <string name="mac_web_simple_intro">Branche ton téléphone et active le partage USB. Ouvre l’adresse locale sur ton ordinateur pour utiliser macOS.</string>
+    <string name="mac_web_permission">Autorisation du réseau local requise</string>
+    <string name="mac_web_usb_ready">Réseau USB prêt</string>
+    <string name="mac_web_usb_missing">Branche un câble et active le partage USB</string>
+    <string name="mac_web_allow_lan">Autoriser le réseau local</string>
+    <string name="mac_web_copy_address">Copier l’adresse de connexion</string>
+    <string name="mac_web_security_help">Expérimental · câble et ordinateur de confiance uniquement. HTTP local non chiffré : ne saisis pas de mots de passe sensibles.</string>
+    <string name="mac_web_input_heading">Clavier et pointeur</string>
+    <string name="mac_web_other_methods">Autres méthodes de connexion</string>
+    <string name="mac_web_other_show">scrcpy, HDMI / DeX et configuration avancée</string>
+    <string name="mac_web_other_hide">Masquer la configuration avancée</string>
+    <string name="mac_web_other_options">Options de connexion avancées</string>
 </resources>

@@ -373,6 +373,13 @@ final class MacDesktop {
         return new int[] {p.width, p.height, p.dpi};
     }
 
+    /** Browser uses the existing desktop profile, not the phone's aspect ratio.
+     * With Auto selected, pick standard FHD until a specific computer resolution is chosen. */
+    static void enableBrowserProfile(Config cfg) {
+        cfg.enabled = true;
+        if (cfg.preset == null || cfg.preset == Preset.AUTO) cfg.preset = Preset.FHD_16_9;
+    }
+
     static String panelSpec(int[] geom) {
         return geom[0] + "x" + geom[1] + "@" + geom[2];
     }

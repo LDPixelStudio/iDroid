@@ -1234,6 +1234,7 @@ public final class MainActivity extends Activity {
             panel.observe(startLink, current, previous != current);
             if (orientationLock != null) orientationLock.onBootObserved(current, previous != current);
             startLink.start(PanelLink.socketPath(app));
+            if (Device.current(app) == Device.MAC) WebDesktop.startRequested(app);
             startSound.start(app, AudioLink.socketPath(app));
             if (homeReady != null) {
                 // A new boot has now removed the previous marker. onStop retires the link

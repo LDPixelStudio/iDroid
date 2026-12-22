@@ -76,6 +76,7 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
     private String textAsset;  // the TEXT page's: an asset of the APK (the licenses)
     private String hint;       // a choice just made, said under the card it belongs to
     private boolean showDesktopSetup;
+    private boolean showDesktopOther;
     private boolean resumedOnce;
     private boolean micEnabled;
     private boolean restartingMac;
@@ -381,6 +382,7 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
             if (!available(page)) page = Page.MAIN;
             textAsset = saved.getString("text");
             showDesktopSetup = saved.getBoolean("desktop_setup", false);
+            showDesktopOther = saved.getBoolean("desktop_other", false);
         } else {
             Intent intent = getIntent();
             if (intent != null && intent.hasExtra(EXTRA_PAGE)) {
@@ -414,6 +416,7 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
         out.putString("page", page.name());
         out.putString("text", textAsset);
         out.putBoolean("desktop_setup", showDesktopSetup);
+        out.putBoolean("desktop_other", showDesktopOther);
     }
 
     private void goBack() {
@@ -986,6 +989,8 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
                     R.drawable.ic_ui_home_desktop, blue);
             indexSetting(R.string.mac_desktop_enable,
                     "desktop external display enable mirror 电脑 外接显示器 启用 镜像", Page.MAC_DESKTOP,
+                    R.drawable.ic_ui_home_desktop, blue);
+            indexSetting(R.string.mac_web_title, "browser usb tether web desktop navigateur partage USB", Page.MAC_DESKTOP,
                     R.drawable.ic_ui_home_desktop, blue);
             indexSetting(R.string.mac_desktop_resolution,
                     "resolution display size stage manager mirror 分辨率 分辨率 镜像 显示器", Page.MAC_DESKTOP,
@@ -2556,6 +2561,145 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
         boolean devOn = Setup.developerOptions(this);
         boolean adbOn = MacDesktopPrefs.isUsbDebuggingEnabled(this);
 
+        // Shared profile: one set of settings feeds Android, browser, and other desktop modes.
+        if (focusSetting != null) showDesktopOther = true;
+        LinearLayout profile = group(getString(R.string.mac_desktop_options_heading));
+        ui.switchRow(profile, getString(R.string.mac_desktop_enable),
+                getString(cfg.enabled ? R.string.mac_desktop_enable_on : R.string.mac_desktop_enable_off),
+                cfg.enabled, (button, checked) -> {
+                    cfg.enabled = checked;
+                    MacDesktopPrefs.save(this, cfg);
+                    refreshAfterToggle(button);
+                });
+        String profileSummary = cfg.preset == MacDesktop.Preset.AUTO
+                ? getString(R.string.mac_web_auto_profile)
+                : presetDetail(cfg, dm[0], dm[1], dm[2]);
+        ui.row(profile, getString(R.string.mac_desktop_resolution), profileSummary,
+                R.string.mac_web_resolution_help, v -> chooseDesktopPreset(cfg));
+        String activeMacSpec = Kernel.cachedMacPanelSpec();
+        String nextMacSpec = Kernel.effectiveMacPanelSpec(this);
+        String activeMacDims = BootStats.macPanelDimensions(activeMacSpec);
+        String nextMacDims = BootStats.macPanelDimensions(nextMacSpec);
+        if (!activeMacDims.isEmpty()) {
+            ui.footer(profile, getString(R.string.mac_web_current_geometry, activeMacDims));
+            if (BootStats.macDesktopRestartNeeded(activeMacSpec, nextMacSpec))
+                ui.footer(profile, getString(R.string.mac_web_pending_geometry, nextMacDims));
+        } else {
+            ui.footer(profile, getString(R.string.mac_desktop_footer));
+        }
+
+        // Default path: connection status, a short instruction, one prominent action.
+        LinearLayout webCard = group(getString(R.string.mac_web_title));
+        LinearLayout webBody = new LinearLayout(this);
+        webBody.setOrientation(LinearLayout.VERTICAL);
+        webBody.setPadding(dp(16), dp(12), dp(16), dp(16));
+        webCard.addView(webBody);
+        ui.label(webBody, getString(R.string.mac_web_simple_intro), 14, WHITE);
+        boolean permissionNeeded = Build.VERSION.SDK_INT >= 37 && !lanAllowed();
+        boolean usbReady = WebDesktop.usbReady();
+        TextView webStatus = ui.label(webBody, getString(permissionNeeded ? R.string.mac_web_permission
+                : usbReady ? R.string.mac_web_usb_ready : R.string.mac_web_usb_missing), 13,
+                usbReady && !permissionNeeded ? SUCCESS : GREY);
+        webStatus.setPadding(0, dp(12), 0, dp(12));
+        if (WebDesktop.active()) {
+            ui.label(webBody, getString(R.string.mac_web_connect, WebDesktop.url(), WebDesktop.pin()), 15, WHITE);
+            Button copyAddress = cardButton(webBody, getString(R.string.mac_web_copy_address), v -> {
+                ClipboardManager cm = getSystemService(ClipboardManager.class);
+                String address = WebDesktop.url();
+                if (cm != null && address != null) cm.setPrimaryClip(ClipData.newPlainText("iDroid Desktop", address));
+            });
+            LinearLayout.LayoutParams copyLp = (LinearLayout.LayoutParams) copyAddress.getLayoutParams();
+            copyLp.width = LinearLayout.LayoutParams.MATCH_PARENT; copyLp.topMargin = dp(8); copyLp.rightMargin = 0;
+            copyAddress.setLayoutParams(copyLp);
+            Button stopWeb = cardButton(webBody, getString(R.string.mac_web_stop), v -> { WebDesktop.stop(); render(); });
+            LinearLayout.LayoutParams stopLp = (LinearLayout.LayoutParams) stopWeb.getLayoutParams();
+            stopLp.width = LinearLayout.LayoutParams.MATCH_PARENT; stopLp.topMargin = dp(8); stopLp.rightMargin = 0;
+            stopWeb.setLayoutParams(stopLp);
+        } else {
+            Button webStart = ui.button(webBody, getString(restartingMac ? R.string.mac_desktop_restarting
+                    : permissionNeeded ? R.string.mac_web_allow_lan
+                    : usbReady ? R.string.mac_web_start : R.string.mac_web_settings), v -> {
+                if (permissionNeeded) requestPermissions(new String[]{LAN}, REQUEST_LAN);
+                else if (!usbReady) {
+                    try { startActivity(new Intent("android.settings.TETHER_SETTINGS")); }
+                    catch (RuntimeException ex) { startActivity(new Intent(Settings.ACTION_WIRELESS_SETTINGS)); }
+                } else startWebDesktop(cfg);
+            });
+            webStart.setEnabled(!restartingMac);
+            ui.primary(webStart);
+            LinearLayout.LayoutParams webLp = (LinearLayout.LayoutParams) webStart.getLayoutParams();
+            webLp.width = LinearLayout.LayoutParams.MATCH_PARENT;
+            webLp.topMargin = dp(4); webLp.rightMargin = 0; webStart.setLayoutParams(webLp);
+        }
+        TextView webHelp = ui.label(webBody, getString(R.string.mac_web_security_help), 12, GREY);
+        webHelp.setPadding(0, dp(12), 0, 0);
+
+        // Keyboard and scrolling are shared. Scrcpy-only quality controls live with its guide.
+        LinearLayout input = group(getString(R.string.mac_web_input_heading));
+        boolean swapAltCmd = MacDesktopPrefs.swapAltCmd(this);
+        ui.switchRow(input, getString(R.string.mac_desktop_swap_alt_cmd),
+                getString(swapAltCmd ? R.string.mac_desktop_swap_alt_cmd_on : R.string.mac_desktop_swap_alt_cmd_off),
+                swapAltCmd, (button, checked) -> {
+                    MacDesktopPrefs.setSwapAltCmd(this, checked);
+                    refreshAfterToggle(button);
+                });
+        ui.switchRow(input, getString(R.string.mac_desktop_natural_scroll),
+                getString(cfg.naturalScroll ? R.string.mac_desktop_natural_scroll_on : R.string.mac_desktop_natural_scroll_off),
+                cfg.naturalScroll, (button, checked) -> {
+                    cfg.naturalScroll = checked;
+                    MacDesktopPrefs.save(this, cfg);
+                    refreshAfterToggle(button);
+                });
+        ui.switchRow(input, getString(R.string.mac_desktop_hide_overlay),
+                getString(cfg.hideOverlay ? R.string.mac_desktop_hide_overlay_on : R.string.mac_desktop_hide_overlay_off),
+                cfg.hideOverlay, (button, checked) -> {
+                    cfg.hideOverlay = checked;
+                    MacDesktopPrefs.save(this, cfg);
+                    refreshAfterToggle(button);
+                });
+
+        LinearLayout other = group(null);
+        row(other, getString(R.string.mac_web_other_methods),
+                getString(showDesktopOther ? R.string.mac_web_other_hide : R.string.mac_web_other_show),
+                v -> { showDesktopOther = !showDesktopOther; render(); });
+        if (showDesktopOther) {
+            LinearLayout opts = group(getString(R.string.mac_web_other_options));
+        row(opts, getString(R.string.mac_desktop_mode),
+                modeLabel(cfg.mode), v -> chooseDesktopMode(cfg));
+        if (cfg.mode.usesScrcpy()) {
+            row(opts, getString(R.string.mac_desktop_video_codec),
+                    videoCodecLabel(cfg.videoCodec, availableCodecs),
+                    v -> chooseDesktopVideoCodec(cfg, availableCodecs));
+            row(opts, getString(R.string.mac_desktop_video_bitrate),
+                    videoBitRateLabel(cfg.videoBitRate), v -> chooseDesktopVideoBitRate(cfg));
+            ui.switchRow(opts, getString(R.string.mac_desktop_full_range_color),
+                    getString(cfg.fullRangeColor ? R.string.mac_desktop_full_range_color_on
+                            : R.string.mac_desktop_full_range_color_off),
+                    cfg.fullRangeColor, (button, checked) -> {
+                        cfg.fullRangeColor = checked;
+                        MacDesktopPrefs.save(this, cfg);
+                        refreshAfterToggle(button);
+                    });
+        }
+        if (cfg.mode.usesScrcpy() && MacDesktop.Mode.supportsAudioForward(Build.VERSION.SDK_INT)) {
+            ui.switchRow(opts, getString(R.string.mac_desktop_forward_audio),
+                    getString(cfg.forwardAudio ? R.string.mac_desktop_forward_audio_on : R.string.mac_desktop_forward_audio_off),
+                    cfg.forwardAudio, (button, checked) -> {
+                        cfg.forwardAudio = checked;
+                        MacDesktopPrefs.save(this, cfg);
+                        refreshAfterToggle(button);
+                    });
+        }
+        if (cfg.mode.usesMirror()) {
+            ui.switchRow(opts, getString(R.string.mac_desktop_turn_screen_off),
+                    getString(cfg.turnScreenOff ? R.string.mac_desktop_turn_screen_off_on : R.string.mac_desktop_turn_screen_off_off),
+                    cfg.turnScreenOff, (button, checked) -> {
+                        cfg.turnScreenOff = checked;
+                        MacDesktopPrefs.save(this, cfg);
+                        refreshAfterToggle(button);
+                    });
+        }
+
         // 1. Live environment checklist
         LinearLayout envCard = group(getString(R.string.mac_desktop_status_heading));
         LinearLayout envBody = new LinearLayout(this);
@@ -2675,113 +2819,8 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
         startLp.rightMargin = 0;
         startBtn.setLayoutParams(startLp);
 
-        // Local browser mode is independent of the existing scrcpy setup.
-        LinearLayout webCard = group(getString(R.string.mac_web_title));
-        ui.label(webCard, getString(R.string.mac_web_detail), 13, GREY);
-        String activeMacSpec = Kernel.cachedMacPanelSpec();
-        String nextMacSpec = Kernel.effectiveMacPanelSpec(this);
-        String activeMacDims = BootStats.macPanelDimensions(activeMacSpec);
-        String nextMacDims = BootStats.macPanelDimensions(nextMacSpec);
-        if (!activeMacDims.isEmpty()) {
-            ui.label(webCard, getString(R.string.mac_web_current_geometry, activeMacDims), 14, WHITE);
-            if (BootStats.macDesktopRestartNeeded(activeMacSpec, nextMacSpec))
-                ui.label(webCard, getString(R.string.mac_web_pending_geometry, nextMacDims), 13, GREY);
-        }
-        row(webCard, getString(R.string.mac_web_shared_display), "", v -> go(Page.DISPLAY));
-        if (WebDesktop.active()) {
-            ui.label(webCard, getString(R.string.mac_web_connect, WebDesktop.url(), WebDesktop.pin()), 14, WHITE);
-            row(webCard, getString(R.string.mac_web_stop), "", v -> { WebDesktop.stop(); render(); });
-        } else {
-            row(webCard, getString(R.string.mac_web_start), "", v -> {
-                if (Build.VERSION.SDK_INT >= 37 && !lanAllowed()) { requestPermissions(new String[]{LAN}, REQUEST_LAN); return; }
-                new Thread(() -> {
-                    String error = null;
-                    try { WebDesktop.start(getApplicationContext()); }
-                    catch (java.io.IOException | RuntimeException e) { error = e.getMessage(); }
-                    final String failure = error;
-                    runOnUiThread(() -> {
-                        if (isFinishing() || isDestroyed()) return;
-                        if (WebDesktop.active()) { render(); return; }
-                        int message = "usb".equals(failure) ? R.string.mac_web_usb
-                                : "mac".equals(failure) ? R.string.mac_web_mac : R.string.mac_web_error;
-                        android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show();
-                    });
-                }, "web-desktop-start").start();
-            });
-            row(webCard, getString(R.string.mac_web_settings), "", v -> {
-                try { startActivity(new Intent("android.settings.TETHER_SETTINGS")); }
-                catch (RuntimeException e) { startActivity(new Intent(Settings.ACTION_WIRELESS_SETTINGS)); }
-            });
-        }
 
-        // 4. Display & input options
-        LinearLayout opts = group(getString(R.string.mac_desktop_options_heading));
-        ui.switchRow(opts, getString(R.string.mac_desktop_enable),
-                getString(cfg.enabled ? R.string.mac_desktop_enable_on : R.string.mac_desktop_enable_off),
-                cfg.enabled, (button, checked) -> {
-                    cfg.enabled = checked;
-                    MacDesktopPrefs.save(this, cfg);
-                    refreshAfterToggle(button);
-                });
-        row(opts, getString(R.string.mac_desktop_resolution),
-                presetDetail(cfg, dm[0], dm[1], dm[2]), v -> chooseDesktopPreset(cfg));
-        row(opts, getString(R.string.mac_desktop_mode),
-                modeLabel(cfg.mode), v -> chooseDesktopMode(cfg));
-        if (cfg.mode.usesScrcpy()) {
-            row(opts, getString(R.string.mac_desktop_video_codec),
-                    videoCodecLabel(cfg.videoCodec, availableCodecs),
-                    v -> chooseDesktopVideoCodec(cfg, availableCodecs));
-            row(opts, getString(R.string.mac_desktop_video_bitrate),
-                    videoBitRateLabel(cfg.videoBitRate), v -> chooseDesktopVideoBitRate(cfg));
-            ui.switchRow(opts, getString(R.string.mac_desktop_full_range_color),
-                    getString(cfg.fullRangeColor ? R.string.mac_desktop_full_range_color_on
-                            : R.string.mac_desktop_full_range_color_off),
-                    cfg.fullRangeColor, (button, checked) -> {
-                        cfg.fullRangeColor = checked;
-                        MacDesktopPrefs.save(this, cfg);
-                        refreshAfterToggle(button);
-                    });
         }
-        boolean swapAltCmd = MacDesktopPrefs.swapAltCmd(this);
-        ui.switchRow(opts, getString(R.string.mac_desktop_swap_alt_cmd),
-                getString(swapAltCmd ? R.string.mac_desktop_swap_alt_cmd_on : R.string.mac_desktop_swap_alt_cmd_off),
-                swapAltCmd, (button, checked) -> {
-                    MacDesktopPrefs.setSwapAltCmd(this, checked);
-                    refreshAfterToggle(button);
-                });
-        ui.switchRow(opts, getString(R.string.mac_desktop_natural_scroll),
-                getString(cfg.naturalScroll ? R.string.mac_desktop_natural_scroll_on : R.string.mac_desktop_natural_scroll_off),
-                cfg.naturalScroll, (button, checked) -> {
-                    cfg.naturalScroll = checked;
-                    MacDesktopPrefs.save(this, cfg);
-                    refreshAfterToggle(button);
-                });
-        ui.switchRow(opts, getString(R.string.mac_desktop_hide_overlay),
-                getString(cfg.hideOverlay ? R.string.mac_desktop_hide_overlay_on : R.string.mac_desktop_hide_overlay_off),
-                cfg.hideOverlay, (button, checked) -> {
-                    cfg.hideOverlay = checked;
-                    MacDesktopPrefs.save(this, cfg);
-                    refreshAfterToggle(button);
-                });
-        if (cfg.mode.usesScrcpy() && MacDesktop.Mode.supportsAudioForward(Build.VERSION.SDK_INT)) {
-            ui.switchRow(opts, getString(R.string.mac_desktop_forward_audio),
-                    getString(cfg.forwardAudio ? R.string.mac_desktop_forward_audio_on : R.string.mac_desktop_forward_audio_off),
-                    cfg.forwardAudio, (button, checked) -> {
-                        cfg.forwardAudio = checked;
-                        MacDesktopPrefs.save(this, cfg);
-                        refreshAfterToggle(button);
-                    });
-        }
-        if (cfg.mode.usesMirror()) {
-            ui.switchRow(opts, getString(R.string.mac_desktop_turn_screen_off),
-                    getString(cfg.turnScreenOff ? R.string.mac_desktop_turn_screen_off_on : R.string.mac_desktop_turn_screen_off_off),
-                    cfg.turnScreenOff, (button, checked) -> {
-                        cfg.turnScreenOff = checked;
-                        MacDesktopPrefs.save(this, cfg);
-                        refreshAfterToggle(button);
-                    });
-        }
-        ui.footer(opts, getString(R.string.mac_desktop_footer));
     }
 
     private Button cardButton(LinearLayout parent, String label, View.OnClickListener click) {
@@ -3093,6 +3132,66 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
             MacDesktopPrefs.save(this, cfg);
             render();
         });
+    }
+
+    private void startWebDesktop(MacDesktop.Config cfg) {
+        if (restartingMac) return;
+        if (Build.VERSION.SDK_INT >= 37 && !lanAllowed()) {
+            requestPermissions(new String[]{LAN}, REQUEST_LAN);
+            return;
+        }
+        // Exactly the same shared desktop options as scrcpy. No second profile.
+        if (!WebDesktop.usbReady()) {
+            android.widget.Toast.makeText(this, R.string.mac_web_usb, android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        MacDesktop.enableBrowserProfile(cfg);
+        MacDesktopPrefs.save(this, cfg);
+        final android.content.Context app = getApplicationContext();
+        final String desiredSpec = Kernel.effectiveMacPanelSpec(app);
+        new Thread(() -> {
+            final String runningSpec = Kernel.probeRunningMacPanelSpec(app);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (runningSpec == null) {
+                    WebDesktop.requestAfterBoot(desiredSpec);
+                    openMainActivity();
+                } else if (BootStats.macDesktopRestartNeeded(runningSpec, desiredSpec)) {
+                    String body = runningSpec.isEmpty()
+                            ? getString(R.string.mac_desktop_restart_body_unknown, desiredSpec)
+                            : getString(R.string.mac_desktop_restart_body, runningSpec);
+                    Dialogs.danger(Dialogs.builder(this)
+                            .setTitle(getString(R.string.mac_desktop_restart_title, desiredSpec))
+                            .setMessage(body)
+                            .setNegativeButton(android.R.string.cancel, (d,w) -> render())
+                            .setPositiveButton(R.string.mac_desktop_restart_now, (d,w) -> {
+                                if (restartingMac) return;
+                                restartingMac = true; render();
+                                new Thread(() -> {
+                                    Kernel.restartMac(app);
+                                    WebDesktop.requestAfterBoot(desiredSpec);
+                                    runOnUiThread(() -> {
+                                        restartingMac = false;
+                                        if (!isFinishing() && !isDestroyed()) reopenMainActivityAfterRestart();
+                                    });
+                                }, "restart-mac-web").start();
+                            }).show());
+                } else {
+                    new Thread(() -> {
+                        String failure = null;
+                        try { WebDesktop.start(app); } catch (IOException | RuntimeException ex) { failure = ex.getMessage(); }
+                        final String error = failure;
+                        runOnUiThread(() -> {
+                            if (isFinishing() || isDestroyed()) return;
+                            if (WebDesktop.active()) { render(); return; }
+                            int message = "usb".equals(error) ? R.string.mac_web_usb
+                                    : "mac".equals(error) ? R.string.mac_web_mac : R.string.mac_web_error;
+                            android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show();
+                        });
+                    }, "web-desktop-start").start();
+                }
+            });
+        }, "web-desktop-profile").start();
     }
 
     private void startMacDesktop(MacDesktop.Config cfg) {
