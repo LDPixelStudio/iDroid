@@ -108,7 +108,7 @@ final class WebDesktop implements WebDesktopHttp.Backend {
                 if(bitmap==null||bitmap.getWidth()!=w||bitmap.getHeight()!=ht){if(bitmap!=null)bitmap.recycle();bitmap=Bitmap.createBitmap(w,ht,Bitmap.Config.ARGB_8888);}
                 bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(rgba));
                 // JPEG is the conservative first prototype, not a promise of 60fps.
-                int target=Math.min(w,1280);scaled=target==w?bitmap:Bitmap.createScaledBitmap(bitmap,target,Math.max(1,ht*target/w),true);
+                int target=Math.min(w,1920);scaled=target==w?bitmap:Bitmap.createScaledBitmap(bitmap,target,Math.max(1,ht*target/w),true);
                 ByteArrayOutputStream out=new ByteArrayOutputStream(128*1024);
                 if(scaled.compress(Bitmap.CompressFormat.JPEG,82,out))jpeg=out.toByteArray();
                 if(scaled!=bitmap)scaled.recycle();scaled=null;
@@ -128,9 +128,27 @@ final class WebDesktop implements WebDesktopHttp.Backend {
         if(command.equals("R")){release();return true;}String[] q=command.split(" ");
         if(q[0].equals("P")){int mask=Integer.parseInt(q[1]);lastX=Float.parseFloat(q[2]);lastY=Float.parseFloat(q[3]);return send(packet(0x54504449).putInt(mask).putInt(1).putFloat(lastX).putFloat(lastY));}
         if(q[0].equals("W")){float sign=naturalScroll?-1f:1f;return send(packet(0x52434449).putFloat(Float.parseFloat(q[1])*sign).putFloat(Float.parseFloat(q[2])*sign).putInt(0).putInt(0));}
+        if(q[0].equals("T"))return typeAscii(Integer.parseInt(q[1]),q[2].equals("1"));
         int usage=Integer.parseInt(q[1]);if(swapAltCmd)usage=MacKeyMap.swapAltCmdUsage(usage);boolean down=q[2].equals("1");if(down)held.add(usage);else held.remove(usage);
         return send(packet(0x594b4449).putInt(7).putInt(usage).putInt(down?1:0).putInt(0));
     }
+    // Atomic key chord for an ASCII character in the Mac ABC (US) layout.
+    // Temporarily release held modifiers then restore them, without storing text.
+    private boolean typeAscii(int usage, boolean shift) {
+        ArrayList<Integer> mods=new ArrayList<>();
+        for(int k:held)if(k>=224&&k<=231)mods.add(k);
+        ByteBuffer b=ByteBuffer.allocate(20*(mods.size()*2+2+(shift?2:0))).order(ByteOrder.LITTLE_ENDIAN);
+        for(int k:mods)appendKey(b,k,false);
+        if(shift)appendKey(b,225,true);
+        appendKey(b,usage,true);appendKey(b,usage,false);
+        if(shift)appendKey(b,225,false);
+        for(int k:mods)appendKey(b,k,true);
+        return send(b);
+    }
+    private static void appendKey(ByteBuffer b,int k,boolean down){
+        b.putInt(0x594b4449).putInt(7).putInt(k).putInt(down?1:0).putInt(0);
+    }
+
     @Override public void tick(){if(inputAt!=0&&SystemClock.elapsedRealtime()-inputAt>3000)release();}
     @Override public synchronized void release(){
         for(int k:held)send(packet(0x594b4449).putInt(7).putInt(k).putInt(0).putInt(0));held.clear();

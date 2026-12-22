@@ -1,0 +1,32 @@
+// Standalone test of the actual browser bundle generated from WebDesktopHttp.
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const html=fs.readFileSync(process.argv[2],'utf8');
+const script=html.match(/<script>([\s\S]*)<\/script>/)[1].replace(/frame\(\);\s*$/,'');
+const events=[],handlers={},winHandlers={};
+const stage={focus(){doc.activeElement=this;},addEventListener(){},setPointerCapture(){},requestFullscreen:async()=>{doc.fullscreenElement=stage;}};
+const screen={getBoundingClientRect:()=>({left:0,top:0,width:1920,height:1200}),naturalWidth:1920,naturalHeight:1080};
+const hint={},notice={style:{}},full={};
+const doc={activeElement:null,fullscreenElement:null,querySelector:id=>({'#screen':screen,'#stage':stage,'#hint':hint,'#notice':notice,'#full':full}[id]),addEventListener:(name,fn)=>handlers[name]=fn};
+const ctx=vm.createContext({document:doc,window:{addEventListener:(name,fn)=>winHandlers[name]=fn},fetch:async(url,opt)=>{if(url==='input')events.push(opt.body);return {ok:true};},setTimeout,clearTimeout,URL,console});
+vm.runInContext(script,ctx);
+const e=(code,key,more={})=>({code,key,preventDefault(){},...more});
+(async()=>{
+ const r=vm.runInContext('contentRect({left:0,top:0,width:1920,height:1200},1920,1080)',ctx);
+ assert.equal(r.width,1920);assert.equal(r.height,1080);assert.equal(r.top,60);
+ const q=vm.runInContext('contentRect({left:0,top:0,width:1280,height:720},1920,1200)',ctx);
+ assert.equal(q.width,1152);assert.equal(q.left,64);
+ await full.onclick();assert.equal(doc.activeElement,stage);assert.equal(doc.fullscreenElement,stage);
+ handlers.keydown(e('KeyQ','a'));handlers.keyup(e('KeyQ','a'));
+ handlers.keydown(e('Digit2','2',{shiftKey:true}));handlers.keyup(e('Digit2','2',{shiftKey:true}));
+ handlers.keydown(e('Digit0','@',{ctrlKey:true,altKey:true,getModifierState:x=>x==='AltGraph'}));handlers.keyup(e('Digit0','@'));
+ handlers.keydown(e('NumpadEnter','Enter'));handlers.keyup(e('NumpadEnter','Enter'));
+ stage.onpointerdown({clientX:960,clientY:600,buttons:1,pointerId:1,preventDefault(){}});
+ stage.onpointerup({clientX:960,clientY:600,buttons:0});
+ await new Promise(r=>setTimeout(r,40));
+ assert.deepEqual(events,['T 4 0','T 31 0','T 31 1','K 40 1','K 40 0','P 1 0.50000 0.50000','P 0 0.50000 0.50000']);
+ events.length=0;stage.onpointerdown({clientX:960,clientY:5,buttons:1,pointerId:1,preventDefault(){}});
+ stage.onpointermove({clientX:960,clientY:600,buttons:1});
+ stage.onpointerup({clientX:960,clientY:600,buttons:0});
+ await new Promise(r=>setTimeout(r,10));assert.deepEqual(events,[]);
+ console.log('Browser: fullscreen focus, scaled geometry, letterbox rejection, AZERTY ASCII and Numpad Enter passed');
+})().catch(err=>{console.error(err);process.exitCode=1;});
