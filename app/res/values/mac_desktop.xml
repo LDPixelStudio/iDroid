@@ -133,4 +133,7 @@
     <string name="mac_web_error">Browser desktop could not start.</string>
     <string name="mac_web_settings">USB tethering settings</string>
     <string name="mac_web_notification">Browser desktop is active over USB</string>
+    <string name="mac_web_current_geometry">Shared active screen: %1$s</string>
+    <string name="mac_web_pending_geometry">Next macOS boot: %1$s. The phone and browser keep the active geometry until restart.</string>
+    <string name="mac_web_shared_display">Shared display settings</string>
 </resources>

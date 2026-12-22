@@ -133,4 +133,7 @@
     <string name="mac_web_error">Impossible de démarrer le bureau navigateur.</string>
     <string name="mac_web_settings">Paramètres de partage USB</string>
     <string name="mac_web_notification">Bureau navigateur actif par USB</string>
+    <string name="mac_web_current_geometry">Écran actif partagé : %1$s</string>
+    <string name="mac_web_pending_geometry">Prochain démarrage macOS : %1$s. Le téléphone et le navigateur conservent la géométrie active jusqu’au redémarrage.</string>
+    <string name="mac_web_shared_display">Réglages d’affichage communs</string>
 </resources>

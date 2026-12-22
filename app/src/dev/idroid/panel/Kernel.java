@@ -706,6 +706,9 @@ final class Kernel {
         return p != null && p.isAlive() ? activeMacPanelSpec : null;
     }
 
+    /** Last active geometry, also retained when a guest was reattached. Cleared on shutdown/switch. */
+    static String cachedMacPanelSpec() { Process p = process; return p != null && !p.isAlive() ? null : activeMacPanelSpec; }
+
     /**
      * Probes whether macOS is running (in this process or reattached from an earlier app process)
      * and returns its panel spec, "" if running with unknown geometry, or null if not running.

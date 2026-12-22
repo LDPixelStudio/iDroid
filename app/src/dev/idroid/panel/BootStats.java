@@ -169,6 +169,19 @@ final class BootStats {
         return spec[0] + "x" + spec[1] + "@" + spec[2];
     }
 
+    /** Local Android and browser share the booted guest's orientation. A pending
+     * preference never rotates a running guest's containing Activity. */
+    static boolean macPanelPortrait(String runningSpec, String nextSpec) {
+        int[] actual = parsePanelSpec(runningSpec);
+        if (actual == null) actual = parsePanelSpec(nextSpec);
+        return actual != null && actual[1] > actual[0];
+    }
+
+    static String macPanelDimensions(String spec) {
+        int[] p = parsePanelSpec(spec);
+        return p == null ? "" : p[0] + " × " + p[1];
+    }
+
     /** Whether macOS is running with a known panel spec different from the next boot's. */
     static boolean macDesktopRestartNeeded(String runningSpec, String effectiveSpec) {
         return runningSpec != null && !runningSpec.equals(effectiveSpec);

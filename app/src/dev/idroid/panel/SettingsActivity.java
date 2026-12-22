@@ -1668,6 +1668,16 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
                 if (rowView.getChildCount() > 1) rowView.getChildAt(1).setVisibility(View.GONE);
             }
         }
+        if (current == Device.MAC) {
+            String actual = Kernel.cachedMacPanelSpec();
+            String next = Kernel.effectiveMacPanelSpec(this);
+            String dims = BootStats.macPanelDimensions(actual);
+            if (!dims.isEmpty()) {
+                ui.label(rate, getString(R.string.mac_web_current_geometry, dims), 13, GREY);
+                if (BootStats.macDesktopRestartNeeded(actual, next))
+                    ui.label(rate, getString(R.string.mac_web_pending_geometry, BootStats.macPanelDimensions(next)), 13, GREY);
+            }
+        }
         ui.row(rate, getString(R.string.settings_refresh), getString(refresh.detail),
                 R.string.settings_refresh_help, v -> chooseRefreshMode(refresh));
         ui.footer(rate, Device.current(this).words(getString(R.string.display_next_boot)));
@@ -2668,6 +2678,16 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
         // Local browser mode is independent of the existing scrcpy setup.
         LinearLayout webCard = group(getString(R.string.mac_web_title));
         ui.label(webCard, getString(R.string.mac_web_detail), 13, GREY);
+        String activeMacSpec = Kernel.cachedMacPanelSpec();
+        String nextMacSpec = Kernel.effectiveMacPanelSpec(this);
+        String activeMacDims = BootStats.macPanelDimensions(activeMacSpec);
+        String nextMacDims = BootStats.macPanelDimensions(nextMacSpec);
+        if (!activeMacDims.isEmpty()) {
+            ui.label(webCard, getString(R.string.mac_web_current_geometry, activeMacDims), 14, WHITE);
+            if (BootStats.macDesktopRestartNeeded(activeMacSpec, nextMacSpec))
+                ui.label(webCard, getString(R.string.mac_web_pending_geometry, nextMacDims), 13, GREY);
+        }
+        row(webCard, getString(R.string.mac_web_shared_display), "", v -> go(Page.DISPLAY));
         if (WebDesktop.active()) {
             ui.label(webCard, getString(R.string.mac_web_connect, WebDesktop.url(), WebDesktop.pin()), 14, WHITE);
             row(webCard, getString(R.string.mac_web_stop), "", v -> { WebDesktop.stop(); render(); });

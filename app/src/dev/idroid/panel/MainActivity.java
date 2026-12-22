@@ -252,7 +252,8 @@ public final class MainActivity extends Activity {
         if (!mac) return;
         int displayId = MacExternalDisplay.activityDisplayId(this);
         MacExternalDisplay.setLaunchDisplayId(displayId);
-        int localOrientation = Device.MacOrientation.current(this) == Device.MacOrientation.PORTRAIT
+        int localOrientation = BootStats.macPanelPortrait(Kernel.cachedMacPanelSpec(),
+                MacDesktop.panelSpec(Device.macPanelGeometry(this)))
                 ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
                 : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
         setRequestedOrientation(displayId == android.view.Display.DEFAULT_DISPLAY
@@ -1216,6 +1217,9 @@ public final class MainActivity extends Activity {
                 }
                 BackgroundService.start(app);
             }
+            if (Device.current(app) == Device.MAC) runOnUiThread(() -> {
+                if (link == startLink && !isFinishing() && !isDestroyed()) syncMacDisplay();
+            });
             // The Mac has no SendToAndroid poller. Refresh Android's cached roots after repair.
             if (Device.current(app) == Device.MAC) IosFiles.rootsChanged(app);
             // A reconnect skips GuestFiles.install. Never create input for a running guest.

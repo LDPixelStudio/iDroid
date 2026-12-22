@@ -51,7 +51,7 @@ final class WebDesktop implements WebDesktopHttp.Backend {
         if(closed||Device.current(app)!=Device.MAC||generation!=Kernel.generation())return false;
         try{return address.equals(usbAddress());}catch(SocketException e){return false;}
     }
-    static synchronized void stop(){WebDesktop s=selected;selected=null;if(s!=null)s.shutdown();BackgroundService.refreshWebNotification();}
+    static synchronized void stop(){WebDesktop s=selected;selected=null;if(s!=null){s.shutdown();BackgroundService.refreshWebNotification();}}
     private static synchronized void end(WebDesktop s){if(selected==s){selected=null;s.shutdown();BackgroundService.refreshWebNotification();}}
     private void shutdown(){closed=true;http.close();HostSocket p=panel;if(p!=null)try{p.close();}catch(IOException ignored){}jpeg=null;}
     @Override public byte[] frame(){return valid()?jpeg:null;}
