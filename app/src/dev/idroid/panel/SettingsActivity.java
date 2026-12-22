@@ -949,6 +949,17 @@ public final class SettingsActivity extends Activity {
                     R.drawable.ic_ui_home_display, indigo);
         }
         if (current == Device.MAC) {
+            indexSetting(R.string.settings_mac_orientation,
+                    "display orientation portrait landscape vertical horizontal " +
+                            searchTranslations(R.string.settings_mac_orientation_portrait,
+                                    R.string.settings_mac_orientation_landscape),
+                    Page.DISPLAY, R.drawable.ic_ui_home_display, indigo);
+            String orientationTitle = getString(R.string.settings_mac_orientation);
+            for (Device.MacOrientation orientation : Device.MacOrientation.values()) {
+                indexOption(getString(orientation.label), Page.DISPLAY, orientationTitle,
+                        "display orientation portrait landscape " + searchTranslations(orientation.label),
+                        R.drawable.ic_ui_home_display, indigo);
+            }
             indexSetting(R.string.settings_mac_resolution,
                     "display resolution scale dpi 1920 1600 1440 1280 gpu 分辨率 缩放 显示",
                     Page.DISPLAY, R.drawable.ic_ui_home_display, indigo);

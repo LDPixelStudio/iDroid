@@ -251,12 +251,17 @@ public final class MainActivity extends Activity {
         if (!mac) return;
         int displayId = MacExternalDisplay.activityDisplayId(this);
         MacExternalDisplay.setLaunchDisplayId(displayId);
-        int localOrientation = Device.MacOrientation.current(this) == Device.MacOrientation.PORTRAIT
-                ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-                : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
-        setRequestedOrientation(displayId == android.view.Display.DEFAULT_DISPLAY
-                ? localOrientation
-                : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        // A saved preference applies to the next boot. Never rotate a live guest
+        // to that preference, and let the boot/reattach worker resolve the actual
+        // dimensions (including Desktop/external and --panel overrides).
+        int requested = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+        if (displayId == android.view.Display.DEFAULT_DISPLAY) {
+            Boolean portrait = BootStats.macPanelPortrait(Kernel.cachedMacPanelSpec());
+            requested = portrait == null ? getRequestedOrientation()
+                    : portrait ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                    : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
+        }
+        if (getRequestedOrientation() != requested) setRequestedOrientation(requested);
         if (macExternal != null) macExternal.onActivityDisplayChanged();
     }
 
@@ -1197,8 +1202,14 @@ public final class MainActivity extends Activity {
                 }
                 BackgroundService.start(app);
             }
-            // The Mac has no SendToAndroid poller. Refresh Android's cached roots after repair.
-            if (Device.current(app) == Device.MAC) IosFiles.rootsChanged(app);
+            // Boot has selected (or restored) the effective Mac geometry.
+            if (Device.current(app) == Device.MAC) {
+                IosFiles.rootsChanged(app);
+                runOnUiThread(() -> {
+                    if (link == startLink && !startLink.stopped() && !isFinishing() && !isDestroyed())
+                        syncMacDisplay();
+                });
+            }
             // A reconnect skips GuestFiles.install. Never create input for a running guest.
             if (MicLink.available(app)) {
                 runOnUiThread(() -> {
