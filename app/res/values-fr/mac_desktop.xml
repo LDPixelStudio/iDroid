@@ -123,4 +123,14 @@
     <string name="mac_desktop_restart_body_unknown">macOS tourne déjà depuis une session précédente. Le redémarrer maintenant pour appliquer %1$s ?</string>
     <string name="mac_desktop_restart_now">Redémarrer et lancer</string>
     <string name="mac_desktop_open_without_restart">Ouvrir la session actuelle</string>
+    <string name="mac_web_title">Bureau dans le navigateur (USB · expérimental)</string>
+    <string name="mac_web_detail">Rien à installer sur le PC. Active le partage USB, puis ouvre l’adresse locale dans le navigateur. macOS peut rester en arrière-plan. Utilise uniquement un câble et un ordinateur de confiance : ce prototype utilise HTTP local, sans chiffrement HTTPS.</string>
+    <string name="mac_web_start">Lancer le bureau navigateur</string>
+    <string name="mac_web_stop">Arrêter le bureau navigateur</string>
+    <string name="mac_web_connect">Sur ton ordinateur, ouvre %1$s et saisis le code %2$s. Garde le partage USB actif. Ne saisis pas de mots de passe sensibles dans ce prototype non chiffré.</string>
+    <string name="mac_web_usb">Aucun réseau USB détecté. Active le partage USB dans les paramètres Android, puis réessaie.</string>
+    <string name="mac_web_mac">Démarre macOS, puis reviens sur cette page.</string>
+    <string name="mac_web_error">Impossible de démarrer le bureau navigateur.</string>
+    <string name="mac_web_settings">Paramètres de partage USB</string>
+    <string name="mac_web_notification">Bureau navigateur actif par USB</string>
 </resources>

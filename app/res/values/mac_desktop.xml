@@ -123,4 +123,14 @@
     <string name="mac_desktop_restart_body_unknown">macOS is already running from an earlier session. Restart it now so %1$s takes effect?</string>
     <string name="mac_desktop_restart_now">Restart &amp; Start</string>
     <string name="mac_desktop_open_without_restart">Open current session</string>
+    <string name="mac_web_title">Browser desktop (USB · experimental)</string>
+    <string name="mac_web_detail">No PC installation. Enable USB tethering, then open the local address in your computer browser. macOS can keep running in the background. Use only a trusted USB connection: this prototype uses local HTTP, not encrypted HTTPS.</string>
+    <string name="mac_web_start">Start browser desktop</string>
+    <string name="mac_web_stop">Stop browser desktop</string>
+    <string name="mac_web_connect">On your computer, open %1$s and enter PIN %2$s. Keep USB tethering enabled. Do not enter sensitive passwords in this unencrypted prototype.</string>
+    <string name="mac_web_usb">No USB network found. Turn on USB tethering in Android settings, then retry.</string>
+    <string name="mac_web_mac">Start macOS first, then return to this page.</string>
+    <string name="mac_web_error">Browser desktop could not start.</string>
+    <string name="mac_web_settings">USB tethering settings</string>
+    <string name="mac_web_notification">Browser desktop is active over USB</string>
 </resources>

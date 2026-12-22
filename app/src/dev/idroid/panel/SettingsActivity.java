@@ -2665,6 +2665,35 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
         startLp.rightMargin = 0;
         startBtn.setLayoutParams(startLp);
 
+        // Local browser mode is independent of the existing scrcpy setup.
+        LinearLayout webCard = group(getString(R.string.mac_web_title));
+        ui.label(webCard, getString(R.string.mac_web_detail), 13, GREY);
+        if (WebDesktop.active()) {
+            ui.label(webCard, getString(R.string.mac_web_connect, WebDesktop.url(), WebDesktop.pin()), 14, WHITE);
+            row(webCard, getString(R.string.mac_web_stop), "", v -> { WebDesktop.stop(); render(); });
+        } else {
+            row(webCard, getString(R.string.mac_web_start), "", v -> {
+                if (Build.VERSION.SDK_INT >= 37 && !lanAllowed()) { requestPermissions(new String[]{LAN}, REQUEST_LAN); return; }
+                new Thread(() -> {
+                    String error = null;
+                    try { WebDesktop.start(getApplicationContext()); }
+                    catch (java.io.IOException | RuntimeException e) { error = e.getMessage(); }
+                    final String failure = error;
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (WebDesktop.active()) { render(); return; }
+                        int message = "usb".equals(failure) ? R.string.mac_web_usb
+                                : "mac".equals(failure) ? R.string.mac_web_mac : R.string.mac_web_error;
+                        android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show();
+                    });
+                }, "web-desktop-start").start();
+            });
+            row(webCard, getString(R.string.mac_web_settings), "", v -> {
+                try { startActivity(new Intent("android.settings.TETHER_SETTINGS")); }
+                catch (RuntimeException e) { startActivity(new Intent(Settings.ACTION_WIRELESS_SETTINGS)); }
+            });
+        }
+
         // 4. Display & input options
         LinearLayout opts = group(getString(R.string.mac_desktop_options_heading));
         ui.switchRow(opts, getString(R.string.mac_desktop_enable),

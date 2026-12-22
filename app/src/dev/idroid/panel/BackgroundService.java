@@ -24,6 +24,7 @@ public final class BackgroundService extends Service {
     static final String STOP_ON_REMOVE = "stopPhoneOnTaskRemoval";
     private static final String CHANNEL = "running";
     private static final int NOTIFICATION = 2;
+    private static final String STOP_WEB = "dev.idroid.panel.STOP_WEB_DESKTOP";
 
     private static volatile BackgroundService running;
 
@@ -37,6 +38,7 @@ public final class BackgroundService extends Service {
 
     /** The system has ended: the notification goes, and the process is no longer held. */
     static void stop() {
+        WebDesktop.stop();
         BackgroundService s = running;
         if (s != null) s.stopSelf();
     }
@@ -49,6 +51,14 @@ public final class BackgroundService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         running = this;
+        if (intent != null && STOP_WEB.equals(intent.getAction())) WebDesktop.stop();
+        showNotification();
+        return START_NOT_STICKY;
+    }
+    static void refreshWebNotification() {
+        BackgroundService s = running; if (s != null) new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> { if (running == s) s.showNotification(); });
+    }
+    private void showNotification() {
         CharSequence title = Device.current(this).words(getString(R.string.running_title));
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel(CHANNEL, getString(R.string.running_channel),
@@ -56,16 +66,18 @@ public final class BackgroundService extends Service {
         PendingIntent open = PendingIntent.getActivity(this, 0,
                 new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 PendingIntent.FLAG_IMMUTABLE);
-        Notification n = new Notification.Builder(this, CHANNEL)
+        Notification.Builder builder = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_launcher_monochrome)
                 .setContentTitle(title)
-                .setContentText(getString(R.string.running_text))
+                .setContentText(getString(WebDesktop.active() ? R.string.mac_web_notification : R.string.running_text))
                 .setContentIntent(open)
-                .setOngoing(true)
-                .build();
-        startForeground(NOTIFICATION, n);
-        // Not restarted by the system: a new process has no system running until a boot.
-        return START_NOT_STICKY;
+                .setOngoing(true);
+        if (WebDesktop.active()) {
+            PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, BackgroundService.class).setAction(STOP_WEB), PendingIntent.FLAG_IMMUTABLE);
+            builder.addAction(new Notification.Action.Builder(null, getString(R.string.mac_web_stop), stop).build());
+        }
+        startForeground(NOTIFICATION, builder.build());
+
     }
 
     @Override
