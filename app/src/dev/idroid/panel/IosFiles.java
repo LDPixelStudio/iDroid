@@ -37,7 +37,7 @@ import java.util.Locale;
  *    in iOS's Files app under On My iPhone.
  *  - "iOS user folder": /private/var/mobile, the whole of the iPhone user's home (Media, the
  *    apps' containers): for someone who knows what they move.
- * On Mac, only the local user's Downloads folder. A file saved there from Android is
+ * On Mac, Downloads and explicitly enabled Desktop/Documents. A file saved from Android is
  * immediately available to Finder. No background transfer or external storage permission.
  *
  * Files are this app's own, as every iOS process is a child of it with its uid (README), so
@@ -51,6 +51,28 @@ public final class IosFiles extends DocumentsProvider {
     private static final String FILES = "files", MOBILE = "mobile";
     private static final String DOWNLOADS = "downloads";
     static final String MAC_DOWNLOADS = rootId(Device.MAC, DOWNLOADS);
+    static final String MAC_DESKTOP = rootId(Device.MAC, "desktop");
+    static final String MAC_DOCUMENTS = rootId(Device.MAC, "documents");
+    private static final String MAC_EXTRA_PREF = "mac_extra_file_roots";
+
+    static boolean extraMacRoots(Context c) {
+        return c.getSharedPreferences("panel", Context.MODE_PRIVATE).getBoolean(MAC_EXTRA_PREF, false);
+    }
+
+    static void setExtraMacRoots(Context c, boolean enable) {
+        c.getSharedPreferences("panel", Context.MODE_PRIVATE).edit().putBoolean(MAC_EXTRA_PREF, enable).apply();
+        rootsChanged(c);
+    }
+
+    private static boolean macRoot(String root) {
+        return MAC_DOWNLOADS.equals(root) || MAC_DESKTOP.equals(root) || MAC_DOCUMENTS.equals(root);
+    }
+
+    private static File macExtra(Context c, String root) {
+        if (!extraMacRoots(c) || !Device.MAC.installed(c)) return null;
+        String folder = MAC_DESKTOP.equals(root) ? "Desktop" : MAC_DOCUMENTS.equals(root) ? "Documents" : null;
+        return folder == null ? null : IosFileTree.macFolder(c.getFilesDir(), Device.MAC.home(c), folder);
+    }
     // Root ids: DEVICE.KIND, as "phone.files"; document ids: ROOT:PATH, as "phone.files:Notes/a.txt".
     private static final Device[] IOS_DEVICES = iosDevices();
 
@@ -108,6 +130,7 @@ public final class IosFiles extends DocumentsProvider {
 
     private File base(String root) {
         if (MAC_DOWNLOADS.equals(root)) return macDownloads(getContext());
+        if (macRoot(root)) return macExtra(getContext(), root);
         Device d = iosDevice(root);
         if (d == null) return null;
         String kind = root.substring(root.indexOf('.') + 1);
@@ -151,6 +174,8 @@ public final class IosFiles extends DocumentsProvider {
             b.append(d.name()).append(storage != null ? "+" : "-");
         }
         if (macDownloads(c) != null) b.append(Device.MAC.name());
+        if (macExtra(c, MAC_DESKTOP) != null) b.append("+desktop");
+        if (macExtra(c, MAC_DOCUMENTS) != null) b.append("+documents");
         return b.toString();
     }
 
@@ -182,6 +207,11 @@ public final class IosFiles extends DocumentsProvider {
         File downloads = macDownloads(ctx);
         if (downloads != null) addRoot(c, Device.MAC, DOWNLOADS, R.string.files_mac_downloads,
                 R.string.files_mac_downloads_summary, downloads);
+        File desktop = macExtra(ctx, MAC_DESKTOP), documents = macExtra(ctx, MAC_DOCUMENTS);
+        if (desktop != null) addRoot(c, Device.MAC, "desktop", R.string.files_mac_desktop,
+                R.string.files_mac_desktop_summary, desktop);
+        if (documents != null) addRoot(c, Device.MAC, "documents", R.string.files_mac_documents,
+                R.string.files_mac_documents_summary, documents);
         c.setNotificationUri(ctx.getContentResolver(), DocumentsContract.buildRootsUri(AUTHORITY));
         return c;
     }
@@ -248,6 +278,10 @@ public final class IosFiles extends DocumentsProvider {
             Context text = AppLanguage.wrap(getContext());
             if (MAC_DOWNLOADS.equals(root)) {
                 name = text.getString(R.string.files_mac_downloads);
+            } else if (MAC_DESKTOP.equals(root)) {
+                name = text.getString(R.string.files_mac_desktop);
+            } else if (MAC_DOCUMENTS.equals(root)) {
+                name = text.getString(R.string.files_mac_documents);
             } else {
                 Device d = iosDevice(root);
                 name = (d != null ? d : Device.PHONE).words(text.getString(
@@ -315,7 +349,7 @@ public final class IosFiles extends DocumentsProvider {
         File f = file(id);
         if (f.isDirectory()) throw new FileNotFoundException(id + " is a folder");
         int access = ParcelFileDescriptor.parseMode(mode);
-        boolean mac = MAC_DOWNLOADS.equals(root(id));
+        boolean mac = macRoot(root(id));
         if (mac) {
             // Creation goes through createDocument. A stale grant must not create
             // the target of a dangling link or block on a guest pipe.
@@ -410,7 +444,7 @@ public final class IosFiles extends DocumentsProvider {
         file(id);
         // ikernel assigns files under /Users/darwin to the Mac user. Leave the
         // permissions alone and skip SendToAndroid's iOS-only export bookkeeping.
-        boolean mac = MAC_DOWNLOADS.equals(root(id));
+        boolean mac = macRoot(root(id));
         try {
             boolean made = Document.MIME_TYPE_DIR.equals(mimeType) ? f.mkdir() : f.createNewFile();
             if (!made) throw new IOException("not made");

@@ -30,4 +30,20 @@
     </plurals>
     <string name="send_to_android_channel">Fichiers depuis iOS</string>
     <string name="send_to_android_received">Reçus d’iOS (Download/iOS)</string>
+    <string name="mac_finder_title">Finder</string>
+    <string name="files_mac_desktop">Bureau du Mac</string>
+    <string name="files_mac_desktop_summary">Le dossier Bureau dans le Finder</string>
+    <string name="files_mac_documents">Documents du Mac</string>
+    <string name="files_mac_documents_summary">Le dossier Documents dans le Finder</string>
+    <string name="mac_extra_roots">Bureau et Documents dans Android</string>
+    <string name="mac_extra_roots_detail">Désactivé par défaut. Autorise l’accès à ces dossiers du Mac via le sélecteur de fichiers Android. La désactivation bloque les nouveaux accès, sans effacer les copies ni fermer les fichiers déjà ouverts.</string>
+    <string name="mac_import_title">Importer un fichier dans macOS</string>
+    <string name="mac_import_detail">Sélectionne un fichier Android (DMG, PKG, XIP ou autre). Copie dans Téléchargements du Mac et vérification SHA-256, sans exécution.</string>
+    <string name="mac_import_progress">Copie et vérification… %1$s</string>
+    <string name="mac_import_busy">Un import est déjà en cours.</string>
+    <string name="mac_import_unavailable">Les téléchargements du Mac ne sont pas disponibles. Configure macOS d’abord.</string>
+    <string name="mac_import_success">Copié dans Finder → Téléchargements : %1$s\n\nSHA-256 : %2$s\n\nLes octets copiés correspondent au flux source. Compare le hash avec celui de l’éditeur si disponible. Cela ne vérifie pas la signature du logiciel. Ouvre le fichier dans le Finder ; aucun logiciel n’a été exécuté.</string>
+    <string name="mac_import_failed">Import interrompu. Vérifie le stockage et le fichier source ; aucun fichier de destination n’a été remplacé.</string>
+    <string name="mac_import_cancelled">Import annulé.</string>
+    <string name="mac_import_copy_hash">Copier SHA-256</string>
 </resources>

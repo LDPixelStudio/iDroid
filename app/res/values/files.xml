@@ -30,4 +30,20 @@
     </plurals>
     <string name="send_to_android_channel">Files from iOS</string>
     <string name="send_to_android_received">Received from iOS (Download/iOS)</string>
+    <string name="mac_finder_title">Finder</string>
+    <string name="files_mac_desktop">Mac Desktop</string>
+    <string name="files_mac_desktop_summary">Desktop folder in Finder</string>
+    <string name="files_mac_documents">Mac Documents</string>
+    <string name="files_mac_documents_summary">Documents folder in Finder</string>
+    <string name="mac_extra_roots">Desktop and Documents in Android Files</string>
+    <string name="mac_extra_roots_detail">Off by default. Allow access to these Mac folders through the Android file picker. Turning this off stops new access; existing copies and open files are not recalled.</string>
+    <string name="mac_import_title">Import a file into macOS</string>
+    <string name="mac_import_detail">Select an Android file (DMG, PKG, XIP or another file). Copy to Mac Downloads and verify its SHA-256 without opening it.</string>
+    <string name="mac_import_progress">Copying and verifying… %1$s</string>
+    <string name="mac_import_busy">A file import is already running.</string>
+    <string name="mac_import_unavailable">Mac Downloads is not available. Set up macOS first.</string>
+    <string name="mac_import_success">Copied to Finder → Downloads: %1$s\n\nSHA-256: %2$s\n\nThe copied bytes match the source stream. Compare the hash with the publisher if available. This does not verify the software signature. Open the file in Finder; no software has been run.</string>
+    <string name="mac_import_failed">Import stopped. Check storage and the source file; the destination has not been replaced.</string>
+    <string name="mac_import_cancelled">Import cancelled.</string>
+    <string name="mac_import_copy_hash">Copy SHA-256</string>
 </resources>

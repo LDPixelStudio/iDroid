@@ -124,7 +124,13 @@ final class IosFileTree {
     // fwprep creates Downloads on install and repair. A link anywhere in its
     // ancestry must not expose another part of the guest as a provider root.
     static File macDownloads(File files, File home) {
-        File dir = new File(home, "root/Users/darwin/Downloads");
+        return macFolder(files, home, "Downloads");
+    }
+
+    /** Only explicit user folders; never Library, Applications or the guest root. */
+    static File macFolder(File files, File home, String name) {
+        if (!"Downloads".equals(name) && !"Desktop".equals(name) && !"Documents".equals(name)) return null;
+        File dir = new File(home, "root/Users/darwin/" + name);
         for (File path = dir; !files.equals(path); path = path.getParentFile())
             if (path == null || !Files.isDirectory(path.toPath(), LinkOption.NOFOLLOW_LINKS)) return null;
         return dir;

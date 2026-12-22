@@ -306,6 +306,7 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
         super.onActivityResult(request, result, data);
         InstallActivity.picked(this, request, result, data);
         AndroidFolder.picked(this, request, result, data);
+        MacFileImport.picked(this, request, result, data);
     }
 
     @Override
@@ -1232,6 +1233,10 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
             indexSetting(R.string.mac_dmg,
                     "mac dmg disk image extract apps hfs apfs 安装 应用 解包 提取 磁盘映像", Page.APPS,
                     R.drawable.ic_ui_home_apps, champagne);
+            indexSetting(R.string.mac_import_title, "mac import installer dmg pkg xip checksum sha256 fichier", Page.APPS,
+                    R.drawable.ic_ui_home_apps, champagne);
+            indexSetting(R.string.mac_extra_roots, "finder bureau desktop documents shared folder", Page.APPS,
+                    R.drawable.ic_ui_home_apps, champagne);
             indexSetting(R.string.files_mac_downloads,
                     "mac downloads files finder 文件 下载 访达 传输", Page.APPS,
                     R.drawable.ic_ui_home_apps, champagne);
@@ -1835,10 +1840,15 @@ public final class SettingsActivity extends Activity implements GlassSurface.Hos
         Device current = Device.current(this);
         LinearLayout g = group(null);
         if (current == Device.MAC) {
+            row(g, getString(R.string.mac_import_title), getString(R.string.mac_import_detail),
+                    v -> MacFileImport.pick(this));
             row(g, getString(R.string.mac_dmg), getString(R.string.mac_dmg_detail),
                     v -> MacApps.choose(this));
-            row(g, getString(R.string.files_mac_downloads), getString(R.string.mac_downloads_detail),
+            LinearLayout finder = group(getString(R.string.mac_finder_title));
+            row(finder, getString(R.string.files_mac_downloads), getString(R.string.mac_downloads_detail),
                     v -> MacApps.downloads(this));
+            ui.switchRow(finder, getString(R.string.mac_extra_roots), getString(R.string.mac_extra_roots_detail),
+                    IosFiles.extraMacRoots(this), (button, enabled) -> IosFiles.setExtraMacRoots(this, enabled));
             return;
         }
         row(g, getString(R.string.ipa_pick), getString(R.string.ipa_pick_detail, current.system),
