@@ -40,7 +40,7 @@ import android.widget.TextView;
  */
 final class Ui {
     final Activity a;
-    final int bg, card, line, textPrimary, textSecondary, accent, ok, info, warn, error;
+    final int bg, card, line, textPrimary, textSecondary, accent, onAccent, ok, info, warn, error;
     /** The card's corner, and how tall a row stands. */
     private final int radius, rowHeight;
     private final boolean settings;
@@ -54,6 +54,7 @@ final class Ui {
         textPrimary = ThemePrefs.textPrimary(a);
         textSecondary = ThemePrefs.textSecondary(a);
         accent = ThemePrefs.accent(a);
+        onAccent = ThemePrefs.onAccent(a);
         ok = a instanceof SetupActivity ? Color.WHITE : ThemePrefs.ok(a);
         info = ThemePrefs.info(a);
         warn = a.getColor(R.color.warn);

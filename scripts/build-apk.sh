@@ -139,6 +139,13 @@ if command -v go >/dev/null; then
   (cd tools/fwprep && env CGO_ENABLED=0 GOOS=android GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o ../../build/android/macaccount ./macaccount)
   cp build/android/macaccount "$O/lib/arm64-v8a/libmacaccount.so"
   (cd "$O" && zip -q base.apk lib/arm64-v8a/libmacaccount.so)
+  # The installer preview has a guest-side Aqua opener and its Android registration helper.
+  (cd tools/fwprep && env CGO_ENABLED=0 GOOS=android GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o ../../build/android/macinstalljob ./macinstalljob)
+  cp build/android/macinstalljob "$O/lib/arm64-v8a/libmacinstalljob.so"
+  mkdir -p "$O/assets/mac-install-ui"
+  (cd tools/fwprep && env CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o ../../build/android/idroid-mac-install ../../guest/macinstaller/main_darwin.go ../../guest/macinstaller/protocol.go)
+  cp build/android/idroid-mac-install "$O/assets/mac-install-ui/idroid-mac-install"
+  (cd "$O" && zip -q base.apk lib/arm64-v8a/libmacinstalljob.so assets/mac-install-ui/idroid-mac-install)
   # The licenses of what it links, Go's and the modules' (the module cache writes a capital
   # as "!" and the small letter), for the settings' license page (SettingsActivity).
   MODS="$(go env GOMODCACHE)"
@@ -228,7 +235,9 @@ fi
 # GuestFiles installs the bundled daemons in /usr/libexec and registers their jobs.
 mkdir -p "$O/assets/daemons"
 for daemon in build/guest-installer/idroid-installd build/guest-installer/idroid-pkgclient \
+              build/camera/idroid-camera-zoom.dylib \
               build/guest-installer/idroid-map-snapshot.dylib build/guest-installer/idroid-sensors.dylib \
+              build/guest-installer/idroid-status-bar.dylib \
               build/guest-dns/idroid-dns build/guest-location/idroid-location; do
   if [ -f "$daemon" ]; then
     cp "$daemon" "$O/assets/daemons/"

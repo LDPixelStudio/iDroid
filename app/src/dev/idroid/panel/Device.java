@@ -218,8 +218,10 @@ enum Device {
                 && c.getSharedPreferences("panel", Context.MODE_PRIVATE).getBoolean(MainActivity.NAV_BAR, false)) {
             navigation = navigationHeight(c, d, longSide);
         }
+        boolean immersive = c.getSharedPreferences(PhoneDisplay.PREFS, Context.MODE_PRIVATE)
+                .getBoolean(PhoneDisplay.IMMERSIVE, false);
         return new PhoneDisplay(points, quality, power != null && power.isPowerSaveMode(),
-                Math.min(w, h), longSide, navigation);
+                Math.min(w, h), longSide, navigation, immersive);
     }
 
     /** The persistent navigation bar in physical pixels, independent of transient visibility. */
@@ -271,7 +273,7 @@ enum Device {
     /** Target display metrics {widthPixels, heightPixels, densityDpi} for macOS. */
     static int[] macTargetDisplayMetrics(Context c) {
         android.hardware.display.DisplayManager dman = c.getSystemService(android.hardware.display.DisplayManager.class);
-        android.view.Display disp = MacExternalDisplay.pickBootDisplay(c);
+        android.view.Display disp = ExternalDisplay.pickBootDisplay(c);
         if (disp == null && dman != null) disp = dman.getDisplay(android.view.Display.DEFAULT_DISPLAY);
         return displayMetrics(c, disp);
     }
@@ -339,7 +341,7 @@ enum Device {
 
     /** Display geometry (w, h, ppi) for macOS matching this Android screen's aspect ratio. */
     static int[] macPanelGeometry(Context c) {
-        android.view.Display external = MacExternalDisplay.pickBootDisplay(c);
+        android.view.Display external = ExternalDisplay.pickBootDisplay(c);
         int[] dm = external != null ? displayMetrics(c, external) : macLocalDisplayMetrics(c);
         boolean portrait = external == null && MacOrientation.current(c) == MacOrientation.PORTRAIT;
         return MacDesktop.resolvePanelGeometry(
