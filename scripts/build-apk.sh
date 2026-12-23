@@ -224,7 +224,9 @@ fi
 # GuestFiles installs the bundled daemons in /usr/libexec and registers their jobs.
 mkdir -p "$O/assets/daemons"
 for daemon in build/guest-installer/idroid-installd build/guest-installer/idroid-pkgclient \
+              build/camera/idroid-camera-zoom.dylib \
               build/guest-installer/idroid-map-snapshot.dylib build/guest-installer/idroid-sensors.dylib \
+              build/guest-installer/idroid-status-bar.dylib \
               build/guest-dns/idroid-dns build/guest-location/idroid-location; do
   if [ -f "$daemon" ]; then
     cp "$daemon" "$O/assets/daemons/"
@@ -253,6 +255,13 @@ fi
 # The app's own license, for the settings' license page.
 mkdir -p "$O/assets" && cp LICENSE "$O/assets/LICENSE"
 (cd "$O" && zip -q base.apk assets/LICENSE)
+# Tag names and overridden version names can hide the packaging revision.
+# Exclude all tags so even an exact tag gives the full object ID. An unpacked
+# archive inside another checkout must not pick up its parent's revision.
+if [ -e .git ] && revision=$(git describe --always --exclude='*' --abbrev=64 --dirty 2>/dev/null); then
+  printf '%s\n' "$revision" > "$O/assets/revision.txt"
+  (cd "$O" && zip -q base.apk assets/revision.txt)
+fi
 "$ZIPALIGN" -f 4 "$O/base.apk" "$O/aligned.apk"
 # One signing key for every build, so a new build installs over the last one.
 KS=build/debug.keystore
